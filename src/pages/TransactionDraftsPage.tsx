@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IonButton, IonCheckbox, IonItem, IonLabel, IonList, IonPage, useIonAlert, useIonViewWillEnter } from '@ionic/react'
+import { IonButton, IonCheckbox, IonItem, IonLabel, IonList, IonListHeader, IonPage, useIonAlert, useIonViewWillEnter } from '@ionic/react'
 import { isAxiosError } from 'axios'
 import {
   transactionDraftsApi, transactionDraftsPath, type DraftConflictReason, type TransactionDraft,
@@ -125,7 +125,8 @@ export function DraftReview({ draft, userId }: { draft: TransactionDraft; userId
   const [presentAlert] = useIonAlert()
   const open = draft.status === 'draft'
   const packageKey = detailKey(userId, draft.id)
-  const proposalIds = draft.proposals.filter(p => p.status === 'pending' && !omitted.has(p.id)).map(p => p.id)
+  const pending = draft.proposals.filter(p => p.status === 'pending')
+  const proposalIds = pending.filter(p => !omitted.has(p.id)).map(p => p.id)
   const selection = { version: draft.version, proposalIds }
   const balances = useQuery({
     queryKey: [...packageKey, 'balances', selection],
@@ -178,6 +179,20 @@ export function DraftReview({ draft, userId }: { draft: TransactionDraft; userId
     <div className="transaction-drafts__review">
       {!open && <p role="status">Пакет применён</p>}
       <IonList aria-label="Операции пакета">
+        {open && pending.length > 0 && (
+          <IonListHeader className="transaction-drafts__select-all">
+            <IonButton
+              fill="clear"
+              disabled={proposalIds.length === pending.length || confirm.isPending}
+              onClick={() => {
+                confirm.reset()
+                setOmitted(new Set())
+              }}
+            >
+              Выбрать все
+            </IonButton>
+          </IonListHeader>
+        )}
         {draft.proposals.map(proposal => (
           <IonItem key={proposal.id}>
             {open && proposal.status === 'pending' ? (
