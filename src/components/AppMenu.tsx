@@ -16,6 +16,7 @@ import {
   homeOutline,
   personOutline,
   downloadOutline,
+  documentsOutline,
   walletOutline,
   swapHorizontalOutline,
   folderOutline,
@@ -32,6 +33,7 @@ import {
 import { useAuthStore } from '@/store/authStore'
 import { useThemeStore } from '@/store/themeStore'
 import { isMenuPathActive } from '@/lib/navigation'
+import { transactionDraftsPath } from '@/api/transactionDrafts'
 
 import './AppMenu.css'
 
@@ -39,6 +41,7 @@ const mainItems = [
   { label: 'Главная', icon: homeOutline, path: '/dashboard' },
   { label: 'Счета', icon: walletOutline, path: '/accounts' },
   { label: 'Транзакции', icon: swapHorizontalOutline, path: '/transactions' },
+  { label: 'Черновики', icon: documentsOutline, path: transactionDraftsPath },
   { label: 'Категории', icon: folderOutline, path: '/categories' },
   { label: 'Теги', icon: pricetagOutline, path: '/tags' },
 ]

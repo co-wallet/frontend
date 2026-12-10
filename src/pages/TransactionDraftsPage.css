@@ -1,0 +1,64 @@
+.transaction-drafts .app-content-body {
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: 1rem;
+}
+
+.transaction-drafts__review,
+.transaction-drafts__row {
+  display: grid;
+  gap: .375rem;
+}
+
+.transaction-drafts__review {
+  gap: 1.5rem;
+}
+
+.transaction-drafts__row {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.transaction-drafts ion-checkbox {
+  width: 100%;
+  min-height: 3rem;
+  padding-block: .625rem;
+}
+
+.transaction-drafts__conflict {
+  color: var(--ion-color-danger-shade);
+}
+
+.transaction-drafts__balances h2 {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.transaction-drafts__totals {
+  margin: 0 0 1rem;
+  border-block: 1px solid var(--ion-color-step-200, var(--ion-border-color));
+}
+
+.transaction-drafts__totals > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem .75rem;
+  padding: .75rem 0;
+  overflow-wrap: anywhere;
+}
+
+.transaction-drafts__totals > div + div {
+  border-top: 1px solid var(--ion-color-step-200, var(--ion-border-color));
+}
+
+.transaction-drafts__totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.transaction-drafts__balances ion-button,
+.transaction-drafts__pagination ion-button {
+  min-height: 3rem;
+}
