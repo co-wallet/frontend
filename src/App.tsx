@@ -18,6 +18,7 @@ import { AdminInvitesPage } from '@/pages/admin/AdminInvitesPage'
 import { ProtectedRoute, AdminRoute } from '@/components/layout/ProtectedRoute'
 import { MonefyImportPage } from '@/pages/MonefyImportPage'
 import { ProfilePage } from '@/pages/ProfilePage'
+import { MCPConnectionsPage } from '@/pages/MCPConnectionsPage'
 import { AppMenu } from '@/components/AppMenu'
 
 function App() {
@@ -63,6 +64,9 @@ function App() {
 
         <Route exact path="/profile">
           <ProtectedRoute><ProfilePage /></ProtectedRoute>
+        </Route>
+        <Route exact path="/profile/mcp-connections">
+          <ProtectedRoute><MCPConnectionsPage /></ProtectedRoute>
         </Route>
 
         <Route exact path="/imports/monefy">

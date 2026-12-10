@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { IonPage, IonList, IonItem, IonInput, IonButton, IonText, IonSpinner } from '@ionic/react'
+import { IonPage, IonList, IonItem, IonInput, IonButton, IonText, IonSpinner, IonLabel } from '@ionic/react'
 import { authApi, type UpdateProfileReq } from '@/api/auth'
 import { useAuthStore } from '@/store/authStore'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -117,6 +117,14 @@ export function ProfilePage() {
               {saving === 'password' ? <IonSpinner name="crescent" /> : 'Изменить пароль'}
             </IonButton>
           </form>
+          <section aria-labelledby="profile-integrations">
+            <h2 id="profile-integrations">Интеграции</h2>
+            <IonList>
+              <IonItem routerLink="/profile/mcp-connections" detail>
+                <IonLabel>MCP-подключения</IonLabel>
+              </IonItem>
+            </IonList>
+          </section>
         </div>
       </AppContent>
     </IonPage>
