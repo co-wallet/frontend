@@ -10,12 +10,13 @@ const fixture = vi.hoisted(() => ({
   queryEnabled: false,
   selection: { version: 0, proposalIds: [] } as TransactionDraftSelection,
   toggle: undefined as ((event: { detail: { checked: boolean } }) => void) | undefined,
+  selectAll: undefined as (() => void) | undefined,
 }))
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
-  return { ...react, useState: () => [fixture.omitted, (update: (value: Set<string>) => Set<string>) => {
-    fixture.omitted = update(fixture.omitted)
+  return { ...react, useState: () => [fixture.omitted, (update: Set<string> | ((value: Set<string>) => Set<string>)) => {
+    fixture.omitted = typeof update === 'function' ? update(fixture.omitted) : update
   }] }
 })
 vi.mock('@tanstack/react-query', () => ({
@@ -34,9 +35,13 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('@ionic/react', () => ({
   useIonAlert: () => [vi.fn()],
   IonList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  IonListHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonLabel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  IonButton: ({ children, disabled }: { children: ReactNode; disabled?: boolean }) => <button disabled={disabled}>{children}</button>,
+  IonButton: ({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick?: () => void }) => {
+    if (children === 'Выбрать все') fixture.selectAll = disabled ? undefined : onClick
+    return <button disabled={disabled}>{children}</button>
+  },
   IonCheckbox: ({ children, onIonChange }: {
     children: ReactNode
     onIonChange: (event: { detail: { checked: boolean } }) => void
@@ -64,6 +69,7 @@ beforeEach(() => {
   fixture.omitted = new Set()
   fixture.queryError = null
   fixture.toggle = undefined
+  fixture.selectAll = undefined
 })
 
 describe('Transaction draft balance review', () => {
@@ -87,6 +93,24 @@ describe('Transaction draft balance review', () => {
     expect(html).toContain('Транзакция уже изменена')
     expect(html).toContain('<button disabled="">Применить выбранное</button>')
     expect(html).not.toContain('<dl')
+  })
+
+  it('reselects all available rows in one action and leaves excluded and conflicting rows out', () => {
+    const review: TransactionDraft = {
+      ...draft,
+      proposals: [...draft.proposals, {
+        id: 'stale', kind: 'update', status: 'conflict', conflict: 'stale_transaction', before: null, after: null,
+      }],
+    }
+    fixture.omitted = new Set(['payment', 'refund'])
+    expect(render(review)).toContain('<button>Выбрать все</button>')
+    expect(fixture.queryEnabled).toBe(false)
+
+    expect(fixture.selectAll).toBeDefined()
+    fixture.selectAll?.()
+    expect(readable(render(review))).toContain('9 000 RUB')
+    expect(fixture.selection.proposalIds).toEqual(['payment', 'refund'])
+    expect(fixture.selectAll).toBeUndefined()
   })
 
   it('keeps the precision from the API, including negative sub-cent balances', () => {

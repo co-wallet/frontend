@@ -29,6 +29,15 @@
   color: var(--ion-color-danger-shade);
 }
 
+.transaction-drafts__select-all {
+  justify-content: flex-end;
+  padding-inline-end: .5rem;
+}
+
+.transaction-drafts__select-all ion-button {
+  min-height: 3rem;
+}
+
 .transaction-drafts__balances h2 {
   margin-top: 0;
   font-size: 1.25rem;
