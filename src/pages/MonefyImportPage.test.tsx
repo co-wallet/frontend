@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ACCOUNT_KIND_OPTIONS } from '@/lib/accountKind'
 import { ImportPreviewDetails, MonefyImportPage } from './MonefyImportPage'
@@ -18,6 +18,20 @@ vi.mock('@/lib/monefyImport', async importOriginal => {
 vi.mock('react', async importOriginal => ({ ...await importOriginal<typeof import('react')>(), useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot() }))
 vi.mock('@/components/layout/PageHeader', () => ({ PageHeader: () => null }))
 vi.mock('@/api/monefy', () => ({ monefyApi: {} }))
+
+beforeEach(() => {
+  const values = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value) },
+    removeItem: (key: string) => { values.delete(key) },
+  } satisfies Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 const state: ImportState = { phase: 'idle', accepted: false, availability: { available: true, reasons: [] }, preview: {
   preview_id: 'p', expires_at: '2099-01-01', can_confirm: true, requires_exclusion_confirmation: true,
   counts: { accounts: 1, categories: 1, transactions: 2, transfers: 1 }, period_from: '2020-01-01', period_to: '2025-01-01', currencies: ['RUB'],
