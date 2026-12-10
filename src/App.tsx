@@ -8,6 +8,8 @@ import { AccountsPage } from '@/pages/AccountsPage'
 import { AccountMembersPage } from '@/pages/AccountMembersPage'
 import CategoriesPage from '@/pages/CategoriesPage'
 import { TransactionsPage } from '@/pages/TransactionsPage'
+import { TransactionDraftPage, TransactionDraftsPage } from '@/pages/TransactionDraftsPage'
+import { transactionDraftsPath } from '@/api/transactionDrafts'
 import { AddTransactionPage } from '@/pages/AddTransactionPage'
 import { EditTransactionPage } from '@/pages/EditTransactionPage'
 import { TagsPage } from '@/pages/TagsPage'
@@ -48,6 +50,12 @@ function App() {
         </Route>
         <Route exact path="/transactions">
           <ProtectedRoute><TransactionsPage /></ProtectedRoute>
+        </Route>
+        <Route exact path={transactionDraftsPath}>
+          <ProtectedRoute><TransactionDraftsPage /></ProtectedRoute>
+        </Route>
+        <Route exact path={`${transactionDraftsPath}/:packageID`}>
+          <ProtectedRoute><TransactionDraftPage /></ProtectedRoute>
         </Route>
         <Route exact path="/transactions/filtered/:depth">
           <ProtectedRoute><TransactionsPage /></ProtectedRoute>
