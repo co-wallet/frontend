@@ -1,0 +1,43 @@
+.mcp-connections {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.mcp-connections > * + * {
+  margin-top: 24px;
+}
+
+.mcp-connections p {
+  line-height: 1.5;
+}
+
+.mcp-connections h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.mcp-connections ion-label h3 {
+  overflow-wrap: anywhere;
+}
+
+.mcp-connections ion-button {
+  min-height: 44px;
+}
+
+.mcp-connections form ion-button {
+  margin-top: 12px;
+}
+
+.mcp-connections__credentials dd {
+  margin: 4px 0 12px;
+}
+
+.mcp-connections__credentials code {
+  display: block;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--ion-background-color-step-100);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
