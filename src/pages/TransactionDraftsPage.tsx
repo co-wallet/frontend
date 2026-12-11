@@ -35,6 +35,7 @@ const conflictTitles: Record<DraftConflictReason, string> = {
   not_pending: 'Строка недоступна для применения',
   stale_cost_basis: 'История для расчёта изменилась',
   cost_history_busy: 'История обновляется. Повторите проверку',
+  bank_duplicate: 'Операция с этой строки выписки уже учтена в выбранном или применённом импорте',
 }
 
 const statusTitles: Record<Exclude<TransactionDraftProposal['status'], 'pending'>, string> = {

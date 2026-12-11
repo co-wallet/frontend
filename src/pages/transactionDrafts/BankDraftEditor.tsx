@@ -12,7 +12,7 @@ import type { BankDraftRow } from './BankDraftReview'
 
 interface FormValues {
   accountId: string
-  type: TransactionType
+  type: TransactionType | ''
   date: string
   amount: string
   description: string
@@ -22,12 +22,13 @@ interface FormValues {
 }
 
 const blankValues: FormValues = {
-  accountId: '', type: 'expense', date: '', amount: '', description: '', toAccountId: '', toAmount: '', includePossibleDuplicate: false,
+  accountId: '', type: '', date: '', amount: '', description: '', toAccountId: '', toAmount: '', includePossibleDuplicate: false,
 }
 
 function statementValues(row: BankDraftRow): FormValues {
   return {
-    ...blankValues, type: row.type ?? blankValues.type, date: (row.date ?? '').slice(0, 10),
+    ...blankValues, type: row.reasons.includes('sign_mismatch') ? '' : row.type ?? '', date: (row.date ?? '').slice(0, 10),
+    accountId: row.accountId ?? '', toAccountId: row.toAccountId ?? '', toAmount: String(row.toAmount ?? ''),
     amount: row.signedAmount == null ? '' : String(Math.abs(row.signedAmount)), description: row.description ?? '',
   }
 }
@@ -44,11 +45,11 @@ function startingValues(row?: BankDraftRow, tx?: Transaction | null) {
   return { ...transactionValues(tx), includePossibleDuplicate: !!row?.matches.length }
 }
 
-function replacement(values: FormValues, source: Account, destination: Account | undefined): BankDraftRowEdit {
+function replacement(values: FormValues, type: TransactionType, source: Account, destination: Account | undefined): BankDraftRowEdit {
   const amount = parseDecimal(values.amount)
   const row: BankDraftRowEdit = {
-    accountId: source.id, currency: source.currency, type: values.type, date: values.date,
-    description: values.description, signedAmount: values.type === 'income' ? amount : -amount,
+    accountId: source.id, currency: source.currency, type, date: values.date,
+    description: values.description, signedAmount: type === 'income' ? amount : -amount,
     includePossibleDuplicate: values.includePossibleDuplicate,
   }
   if (destination) {
@@ -103,7 +104,7 @@ function BankDraftFields({ values, accounts, update, source, destination, hasMat
   return <IonList>
     <AccountField label="Счёт" accounts={accounts} value={values.accountId} change={value => update('accountId', value)} />
     <IonItem>
-      <IonSelect label="Тип операции" labelPlacement="stacked" value={values.type} okText="Выбрать" cancelText="Отмена"
+      <IonSelect label="Тип операции" labelPlacement="stacked" placeholder="Выберите тип" value={values.type} okText="Выбрать" cancelText="Отмена"
         onIonChange={event => update('type', event.detail.value)}>
         {Object.entries(TRANSACTION_TYPE_LABELS).map(([type, label]) => <IonSelectOption key={type} value={type}>{label}</IonSelectOption>)}
       </IonSelect>
@@ -131,8 +132,9 @@ function selectedAccount(accounts: Account[], id: string) {
   return accounts.find(account => account.id === id)
 }
 
-function completeForm(values: FormValues, source: Account, destination?: Account) {
-  return !!values.date && parseDecimal(values.amount) > 0 && validTransfer(values, source, destination)
+function validatedEdit(values: FormValues, source?: Account, destination?: Account) {
+  if (!source || !values.type || !values.date || parseDecimal(values.amount) <= 0 || !validTransfer(values, source, destination)) return undefined
+  return replacement(values, values.type, source, destination)
 }
 
 export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error }: {
@@ -144,14 +146,15 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
   const accounts = accountQuery.data ?? []
   const source = selectedAccount(accounts, values.accountId)
   const destination = values.type === 'transfer' ? selectedAccount(accounts, values.toAccountId) : undefined
-  const ready = !!source && completeForm(values, source, destination) && !saving
+  const edit = validatedEdit(values, source, destination)
+  const ready = !!edit && !saving
   function update<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setValues(previous => ({ ...previous, [key]: value }))
   }
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (ready) save(replacement(values, source, destination))
+    if (ready) save(edit)
   }
 
   return <IonModal isOpen={open} onDidDismiss={dismiss} canDismiss={!saving}>

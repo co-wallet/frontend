@@ -153,10 +153,12 @@ it('accepts fractional amounts, rejects zero, and leaves the transfer credit opt
   expect(fixture.submit).toBeUndefined()
 })
 
-it('keeps an unrecognized amount empty and prefills the known calendar date', () => {
-  const html = render({ row: { position: 1, status: 'needs_clarification', date: '2026-12-05T00:00:00Z', reasons: ['invalid_amount'], matches: [] } })
-  expect(html).toMatch(/aria-label="Сумма"[^>]*value=""/)
+it('prefills the recognized account and date and requires an unknown amount and type', () => {
+  const html = render({ row: { position: 1, status: 'needs_clarification', date: '2026-12-05T00:00:00Z',
+    accountId: 'rub', reasons: ['invalid_amount', 'invalid_type'], matches: [] } })
+  expect(html).toMatch(/aria-label="Сумма · RUB"[^>]*value=""/)
   expect(html).toContain('value="2026-12-05"')
-  expect(html).toContain('data-selected="expense"')
+  expect(html).toContain('aria-label="Счёт" data-selected="rub"')
+  expect(html).toContain('aria-label="Тип операции" data-selected=""')
   expect(html).toMatch(/aria-label="Описание"[^>]*value=""/)
 })

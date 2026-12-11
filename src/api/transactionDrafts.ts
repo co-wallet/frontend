@@ -10,7 +10,7 @@ export interface TransactionDraftSummary {
   appliedAt?: string | null
 }
 
-export type DraftConflictReason = 'access_changed' | 'stale_transaction' | 'invalid_proposal' | 'not_pending' | 'stale_cost_basis' | 'cost_history_busy'
+export type DraftConflictReason = 'access_changed' | 'stale_transaction' | 'invalid_proposal' | 'not_pending' | 'stale_cost_basis' | 'cost_history_busy' | 'bank_duplicate'
 
 export interface TransactionDraftProposal {
   id: string

@@ -5,7 +5,7 @@ import { draftMoney } from './draftMoney'
 
 export const bankDraftSource = 'bank_import'
 
-type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded'
+type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded' | 'applied'
 interface Match { kind: string; reason: string; position?: number }
 
 export interface BankDraftRow {
@@ -19,7 +19,14 @@ export interface BankDraftRow {
   signedAmount?: number
   currency?: string
   type?: TransactionType
+  screenshotId?: string
   screenshotRow?: number
+  accountId?: string
+  accountName?: string
+  toAccountId?: string
+  toAccountName?: string
+  toCurrency?: string
+  toAmount?: number
 }
 
 type GroupType = TransactionType | 'transfer_credit'
@@ -37,7 +44,7 @@ interface BankReport { schemaVersion: number; rows: BankDraftRow[]; totals: Bank
 
 const statusTitles: Record<BankRowStatus, string> = {
   selected: 'Новая операция', needs_clarification: 'Нужно уточнить', possible_duplicate: 'Возможный дубль',
-  already_accounted: 'Уже учтено', excluded: 'Исключено',
+  already_accounted: 'Точный дубль', excluded: 'Исключено', applied: 'Применено',
 }
 
 const reasonTitles: Record<string, string> = {
@@ -56,6 +63,7 @@ const reasonTitles: Record<string, string> = {
   same_bank_operation: 'Совпадает идентификатор банка', same_screenshot_row: 'Совпадает строка выписки',
   same_details: 'Совпадают дата, сумма и описание', same_amount_without_description: 'Совпадают дата и сумма, описания недостаточно',
   identity_conflict: 'Те же реквизиты, другие данные',
+  legacy_exclusion_needs_decision: 'Строка была исключена в старом черновике. Восстановите её или подтвердите исключение.',
 }
 
 const matchTitles: Record<string, string> = { transaction: 'Сохранённая операция', draft: 'Строка другого черновика' }
@@ -73,6 +81,10 @@ export function bankRowProposal(row: BankDraftRow, proposals: TransactionDraftPr
   return proposals[(row.proposalPosition ?? 0) - 1]
 }
 
+export function bankRowIsDuplicate(row: BankDraftRow) {
+  return row.status === 'already_accounted' || row.status === 'possible_duplicate'
+}
+
 function groupTitle({ currency, type }: Partial<BankGroup>) {
   if (!type) return 'Выписка'
   return `${currency} · ${type === 'transfer_credit' ? 'Зачисление перевода' : TRANSACTION_TYPE_LABELS[type]}`
@@ -85,7 +97,8 @@ function matchTitle(match: Match) {
 export function BankRowEvidence({ row, linked }: { row: BankDraftRow; linked: boolean }) {
   return <div className="transaction-drafts__evidence">
     {!linked && <BankRowHeading row={row} />}
-    <p>{statusTitles[row.status]}{row.screenshotRow ? ` · Строка выписки ${row.screenshotRow}` : ''}</p>
+    <p>{statusTitles[row.status]}{row.screenshotId && ` · Снимок ${row.screenshotId}`}
+      {row.screenshotRow ? ` · Строка выписки ${row.screenshotRow}` : ''}</p>
     {row.reasons.filter(reason => reason in reasonTitles).map(reason => <p key={reason}>{reasonTitles[reason]}</p>)}
     {row.matches.length > 0 && <ul className="transaction-drafts__notes">
       {row.matches.map((match, index) => <li key={index}>{matchTitle(match)} · {reasonTitles[match.reason] ?? 'Проверьте совпадение'}</li>)}
@@ -95,7 +108,10 @@ export function BankRowEvidence({ row, linked }: { row: BankDraftRow; linked: bo
 
 function BankRowHeading({ row }: { row: BankDraftRow }) {
   const title = row.description || (row.type && TRANSACTION_TYPE_LABELS[row.type]) || `Строка ${row.position}`
-  return <><strong>{title}</strong><p>{row.date?.slice(0, 10)} {row.signedAmount != null && draftMoney(row.signedAmount, row.currency ?? '')}</p></>
+  const amount = row.signedAmount == null ? undefined : draftMoney(row.signedAmount, row.currency ?? '')
+  const accounts = [row.accountName, row.toAccountName].filter(Boolean).join(' → ')
+  const details = [row.date?.slice(0, 10), amount, accounts].filter(Boolean).join(' · ')
+  return <><strong>{title}</strong><p>{details}</p></>
 }
 
 function BankReconciliationItem({ row }: { row: BankReconciliation }) {
