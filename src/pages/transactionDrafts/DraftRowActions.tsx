@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { IonButton } from '@ionic/react'
+import { useState, type ReactNode } from 'react'
+import { IonButton, IonButtons, IonHeader, IonModal, IonTitle, IonToolbar } from '@ionic/react'
 import type { BankDraftRowEdit, BankRowChange, ProposalChange, TransactionDraftProposal } from '@/api/transactionDrafts'
 import type { Transaction } from '@/api/transactions'
+import { AppContent } from '@/components/layout/AppContent'
 import { BankDraftEditor } from './BankDraftEditor'
 import { bankRowIsDuplicate, type BankDraftRow } from './BankDraftReview'
 
@@ -19,8 +20,8 @@ function statementActions(row: BankDraftRow): AvailableActions | undefined {
   }
 }
 
-function rowActions(row: BankDraftRow | undefined, proposal: TransactionDraftProposal | undefined, bankEditable: boolean): AvailableActions | undefined {
-  if (proposal?.conflict === 'access_changed') return undefined
+function rowActions({ row, proposal, bankEditable, readOnly }: DraftRowActionProps): AvailableActions | undefined {
+  if (readOnly || proposal?.conflict === 'access_changed') return undefined
   if (row && bankEditable) return statementActions(row)
   return proposalActions(proposal)
 }
@@ -36,6 +37,9 @@ function proposalActions(proposal?: TransactionDraftProposal): AvailableActions 
 type DraftRowActionProps = {
   row?: BankDraftRow; proposal?: TransactionDraftProposal; bankEditable: boolean; userId: string; busy: boolean;
   save: (request: DraftRowChange) => Promise<unknown>;
+  readOnly?: boolean;
+  details?: ReactNode;
+  children?: (controls: { open: () => void; restore?: () => void; restoreLabel?: string }) => ReactNode;
 }
 
 function existenceChange(target: AvailableActions, excluded: boolean): DraftRowChange {
@@ -52,44 +56,80 @@ function correction(target: AvailableActions, value: BankDraftRowEdit, old?: Tra
   } } }
 }
 
-export function DraftRowActions({ row, proposal, bankEditable, userId, busy, save }: DraftRowActionProps) {
-  const target = rowActions(row, proposal, bankEditable)
-  const [editor, setEditor] = useState<AvailableActions>()
+export function DraftRowActions(props: DraftRowActionProps) {
+  const { row, proposal, userId, busy, save, details, children } = props
+  const target = rowActions(props)
+  const dialog = useRowDialog(busy, save)
+  const open = () => dialog.show(target)
+
+  function change(excluded: boolean) {
+    if (target) void save(existenceChange(target, excluded)).catch(() => undefined)
+  }
+
+  return <>
+    {children ? children({
+      open, restore: target?.canRestore ? () => change(false) : undefined, restoreLabel: target?.restoreLabel,
+    }) : target && <div className="transaction-drafts__actions">
+      <RowButtons target={target} busy={busy} edit={open} change={change} />
+    </div>}
+    {dialog.request && <RowDialog dialog={dialog} row={row} proposal={proposal} busy={busy} userId={userId}
+      details={details} showDecisions={!!children} />}
+  </>
+}
+
+function useRowDialog(busy: boolean, save: DraftRowActionProps['save']) {
+  const [request, setRequest] = useState<{ target?: AvailableActions }>()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
 
-  function openEditor(current: AvailableActions) {
-    setEditor(current)
+  function show(target?: AvailableActions) {
+    if (busy) return
+    setRequest({ target: target?.canEdit ? target : undefined })
     setOpen(true)
   }
 
-  function dismissEditor() {
+  function dismiss() {
     setOpen(false)
-    setEditor(undefined)
+    setRequest(undefined)
     setError(undefined)
   }
 
-  async function saveCorrection(current: AvailableActions, value: BankDraftRowEdit) {
+  async function submit(change: DraftRowChange) {
     setError(undefined)
     try {
-      await save(correction(current, value, proposal?.after))
+      await save(change)
       setOpen(false)
     } catch {
       setError('Не удалось сохранить строку. Проверьте данные или загрузите актуальный пакет.')
     }
   }
 
-  return <div className="transaction-drafts__actions">
-    {target && <RowButtons target={target} busy={busy} edit={() => openEditor(target)}
-      change={excluded => void save(existenceChange(target, excluded)).catch(() => undefined)} />}
-    {editor && <BankDraftEditor row={row} tx={proposal?.after} userId={userId} saving={busy} error={error} open={open}
-      close={() => setOpen(false)} dismiss={dismissEditor} save={value => void saveCorrection(editor, value)} />}
-  </div>
+  return { request, open, error, show, dismiss, submit, close: () => setOpen(false) }
 }
 
-function RowButtons({ target, busy, edit, change }: { target: AvailableActions; busy: boolean; edit: () => void; change: (excluded: boolean) => void }) {
+function RowDialog({ dialog, row, proposal, busy, userId, details, showDecisions }: {
+  dialog: ReturnType<typeof useRowDialog>; row?: BankDraftRow; proposal?: TransactionDraftProposal;
+  busy: boolean; userId: string; details: ReactNode; showDecisions: boolean;
+}) {
+  const { open, error, close, dismiss, submit } = dialog
+  const target = dialog.request?.target
+  if (!target) return <IonModal isOpen={open} onDidDismiss={dismiss}>
+    <IonHeader className="entity-form-header"><IonToolbar>
+      <IonButtons slot="start"><IonButton onClick={close}>Закрыть</IonButton></IonButtons>
+      <IonTitle size="small">Операция из выписки</IonTitle>
+    </IonToolbar></IonHeader>
+    <AppContent className="transaction-form-content">{details}</AppContent>
+  </IonModal>
+  return <BankDraftEditor row={row} tx={proposal?.after} userId={userId} saving={busy} error={error} open={open}
+    close={close} dismiss={dismiss} save={value => void submit(correction(target, value, proposal?.after))}
+    details={details} actions={showDecisions && <div className="transaction-drafts__actions">
+      <RowButtons target={target} busy={busy} change={excluded => void submit(existenceChange(target, excluded))} />
+    </div>} />
+}
+
+function RowButtons({ target, busy, edit, change }: { target: AvailableActions; busy: boolean; edit?: () => void; change: (excluded: boolean) => void }) {
   return <>
-    {target.canEdit && <IonButton fill="clear" size="small" disabled={busy} onClick={edit}>Исправить</IonButton>}
+    {edit && target.canEdit && <IonButton fill="clear" size="small" disabled={busy} onClick={edit}>Исправить</IonButton>}
     {target.canRestore && <IonButton fill="clear" size="small" disabled={busy} onClick={() => change(false)}>{target.restoreLabel ?? 'Вернуть'}</IonButton>}
     {target.canExclude && <IonButton fill="clear" size="small" color="danger" disabled={busy} onClick={() => change(true)}>Исключить</IonButton>}
   </>

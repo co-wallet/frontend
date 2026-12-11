@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TransactionDraft, TransactionDraftSelection, TransactionDraftSummary } from '@/api/transactionDrafts'
+import type { BankDraftRowEdit, TransactionDraft, TransactionDraftSelection, TransactionDraftSummary } from '@/api/transactionDrafts'
 import type { Transaction } from '@/api/transactions'
 import { DraftReview, ProjectedBalances, TransactionDraftPage, TransactionDraftsPage } from './TransactionDraftsPage'
 
@@ -28,14 +28,26 @@ const fixture = vi.hoisted(() => ({
   pendingMutation: undefined as Promise<unknown> | undefined,
   mutationIndex: 0,
   busyMutation: -1,
+  rowActions: [] as (() => void)[],
+  rowState: [] as unknown[],
+  rowStateIndex: 0,
+  trackRow: false,
+  saveRow: undefined as ((row: BankDraftRowEdit) => void) | undefined,
 }))
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
-  return { ...react, useState: (initial: unknown) => typeof initial === 'function' && initial() instanceof Set
-    ? [fixture.omitted, (update: Set<string> | ((value: Set<string>) => Set<string>)) => {
-    fixture.omitted = typeof update === 'function' ? update(fixture.omitted) : update
-  }] : react.useState(initial) }
+  return { ...react, useState: (initial: unknown) => {
+    if (typeof initial === 'function' && initial() instanceof Set) {
+      return [fixture.omitted, (update: Set<string> | ((value: Set<string>) => Set<string>)) => {
+        fixture.omitted = typeof update === 'function' ? update(fixture.omitted) : update
+      }]
+    }
+    if (!fixture.trackRow) return react.useState(initial)
+    const index = fixture.rowStateIndex++
+    if (index === fixture.rowState.length) fixture.rowState.push(initial)
+    return [fixture.rowState[index], (value: unknown) => { fixture.rowState[index] = value }]
+  } }
 })
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: fixture.invalidate, setQueryData: fixture.value }),
@@ -60,7 +72,11 @@ vi.mock('@tanstack/react-query', () => ({
         if (fixture.runMutation) fixture.pendingMutation = Promise.resolve(mutationFn(input)).then(onSuccess)
       }, mutateAsync: (input: unknown) => {
         fixture.edited(input)
-        return Promise.resolve(mutationFn(input))
+        fixture.pendingMutation = Promise.resolve(mutationFn(input)).then(result => {
+          onSuccess?.(result)
+          return result
+        })
+        return fixture.pendingMutation
       },
     }
   },
@@ -79,7 +95,17 @@ vi.mock('@ionic/react', () => ({
   IonList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonListHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonLabel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  IonItem: ({ children, routerLink }: { children: ReactNode; routerLink?: string }) => routerLink ? <a href={routerLink}>{children}</a> : <div>{children}</div>,
+  IonItem: ({ children, routerLink, onClick }: { children: ReactNode; routerLink?: string; onClick?: () => void }) => {
+    if (onClick) fixture.rowActions.push(onClick)
+    return routerLink ? <a href={routerLink}>{children}</a> : <div>{children}</div>
+  },
+  IonNote: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  IonIcon: () => null,
+  IonModal: ({ children, isOpen }: { children: ReactNode; isOpen: boolean }) => <div role="dialog" data-open={isOpen}>{children}</div>,
+  IonHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
+  IonToolbar: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  IonTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  IonButtons: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonButton: ({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick?: () => void }) => {
     if (children === 'Выбрать все') fixture.selectAll = disabled ? undefined : onClick
     if (typeof children === 'string' && !disabled && onClick) fixture.actions.set(children, onClick)
@@ -91,6 +117,12 @@ vi.mock('@ionic/react', () => ({
   }) => {
     fixture.toggle = onIonChange
     return <div>{children}</div>
+  },
+}))
+vi.mock('./transactionDrafts/BankDraftEditor', () => ({
+  BankDraftEditor: ({ open, actions, details, save }: { open: boolean; actions: ReactNode; details: ReactNode; save: (row: BankDraftRowEdit) => void }) => {
+    fixture.saveRow = save
+    return <div role="dialog" data-open={open}>{details}{actions}</div>
   },
 }))
 vi.mock('@/components/layout/AppContent', () => ({ AppContent: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
@@ -106,7 +138,11 @@ const draft: TransactionDraft = {
     { id: 'excluded', kind: 'create', status: 'excluded', before: null, after: null },
   ],
 }
-const render = (value = draft) => renderToStaticMarkup(<DraftReview draft={value} userId="user" />)
+const render = (value = draft) => {
+  fixture.rowStateIndex = 0
+  fixture.rowActions = []
+  return renderToStaticMarkup(<DraftReview draft={value} userId="user" />)
+}
 const readable = (html: string) => html.replace(/[\u00a0\u202f]/g, ' ')
 
 beforeEach(() => {
@@ -117,7 +153,7 @@ beforeEach(() => {
   fixture.actions.clear()
   fixture.submitted.mockClear()
   fixture.edited.mockClear()
-  fixture.bankEdit.mockClear()
+  fixture.bankEdit.mockReset().mockResolvedValue(draft)
   fixture.refreshCost.mockReset()
   fixture.confirm.mockReset()
   fixture.invalidate.mockClear()
@@ -130,6 +166,9 @@ beforeEach(() => {
   fixture.pendingMutation = undefined
   fixture.mutationIndex = 0
   fixture.busyMutation = -1
+  fixture.trackRow = false
+  fixture.rowState = []
+  fixture.saveRow = undefined
 })
 
 describe('Single transaction edit review', () => {
@@ -309,6 +348,69 @@ const costDraft: TransactionDraft = {
 }
 
 describe('Draft diagnostics and results', () => {
+  it('keeps exceptions in the transaction list and both kinds of duplicate in a separate closed disclosure', () => {
+    const html = readable(render({ ...draft, bankRowsEditable: true, diagnostics: {
+      schemaVersion: 1, totals: [], reconciliation: [], rows: [
+        { position: 1, proposalPosition: 1, status: 'selected', type: 'income', description: 'Зарплата',
+          accountName: 'Карта', date: '2026-12-11', signedAmount: 1000.1234, currency: 'RUB', reasons: [], matches: [] },
+        { position: 2, status: 'needs_clarification', type: 'transfer', description: 'Снятие наличных',
+          reasons: ['destination_account_required'], matches: [] },
+        { position: 3, status: 'already_accounted', description: 'Супермаркет', reasons: [],
+          matches: [{ kind: 'transaction', reason: 'same_bank_operation' }] },
+        { position: 4, status: 'possible_duplicate', description: 'Кофейня', reasons: [],
+          matches: [{ kind: 'transaction', reason: 'same_details' }] },
+        { position: 5, status: 'excluded', description: 'Книга', reasons: [], matches: [] },
+      ],
+    } }))
+    const duplicates = html.match(/<details[^>]*>\s*<summary>Дубли[^<]*<\/summary>(.*?)<\/details>/)?.[0] ?? ''
+    expect(duplicates).toContain('Дубли (2)')
+    expect(duplicates).not.toMatch(/<details[^>]*\bopen=/)
+    expect(duplicates).toContain('Точный дубль')
+    expect(duplicates).toContain('Возможный дубль')
+    expect(duplicates).toContain('Совпадает идентификатор банка')
+    const main = html.replace(duplicates, '')
+    expect(main).toContain('transaction-item__open')
+    expect(main).toContain('+1 000,1234 RUB')
+    expect(main).toContain('Карта')
+    expect(main).toContain('Нужно уточнить')
+    expect(main).toContain('Укажите счёт зачисления')
+    expect(main).toContain('Книга')
+    expect(main).toContain('Исключено')
+    expect(main).not.toContain('Новая операция')
+    expect(main).not.toContain('Совпадает')
+  })
+
+  it('shows small signed amounts, a recognized zero and known fields from linked operations', () => {
+    const expense = { id: 'spent', type: 'expense', description: 'Завтрак', date: '2026-12-08', amount: 22.5,
+      currency: 'RUB', accountName: 'Карта', accountId: 'card' } as Transaction
+    const income = { ...expense, id: 'received', type: 'income', description: 'Возврат', amount: 15.5 } as Transaction
+    const html = readable(render({ ...draft, proposals: [
+      { ...draft.proposals[0], after: expense }, { ...draft.proposals[1], after: income },
+    ], diagnostics: { schemaVersion: 1, reconciliation: [], totals: [], rows: [
+      { position: 1, proposalPosition: 1, status: 'selected', reasons: [], matches: [] },
+      { position: 2, proposalPosition: 2, status: 'selected', reasons: [], matches: [] },
+      { position: 3, status: 'needs_clarification', description: 'Ноль', signedAmount: 0, currency: 'RUB', reasons: ['invalid_amount'], matches: [] },
+      { position: 4, status: 'needs_clarification', description: 'Списание', signedAmount: -0.45, reasons: ['invalid_currency'], matches: [] },
+      { position: 5, status: 'needs_clarification', description: 'Зачисление', signedAmount: 0.45, reasons: ['invalid_currency'], matches: [] },
+    ] } }))
+    expect(html).toContain('Завтрак. 2026-12-08 · Карта. −22,5 RUB')
+    expect(html).toContain('Возврат. 2026-12-08 · Карта. +15,5 RUB')
+    expect(html).toContain('Ноль. 0 RUB. Нужно уточнить. Проверьте сумму')
+    expect(html).toContain('Списание. −0,45. Нужно уточнить. Валюта не распознана')
+    expect(html).toContain('Зачисление. +0,45. Нужно уточнить. Валюта не распознана')
+  })
+
+  it('marks a bank confirmation conflict on the linked row and keeps confirmation disabled', () => {
+    fixture.queryError = { isAxiosError: true, response: { status: 409, data: {
+      conflicts: [{ proposalId: 'payment', reason: 'bank_duplicate' }],
+    } } }
+    const html = render({ ...draft, diagnostics: { schemaVersion: 1, reconciliation: [], totals: [], rows: [
+      { position: 1, proposalPosition: 1, status: 'selected', description: 'Поступление', reasons: [], matches: [] },
+    ] } })
+    expect(html).toContain('class="transaction-drafts__conflict">Операция с этой строки выписки уже учтена')
+    expect(html).toContain('<button disabled="">Применить выбранное</button>')
+  })
+
   it('shows FIFO parts, both amounts, exchange rates, fees and the incomplete result', () => {
     const html = readable(render(costDraft))
     expect(html).toContain('2 000 RUB')
@@ -422,27 +524,50 @@ describe('Draft diagnostics and results', () => {
     expect(fixture.queryEnabled).toBe(false)
   })
 
-  it('uses statement position and current version to exclude and restore a disputed row', () => {
+  it('opens a disputed row, saves its correction, and uses current versions to exclude and restore it', async () => {
     const statement = (status: string, reasons: string[], version: number): TransactionDraft => ({
       ...draft, bankRowsEditable: true, proposals: [], version, diagnostics: {
         schemaVersion: 1, rows: [{ position: 3, date: '2026-12-02', status, reasons, matches: [] }], totals: [], reconciliation: [],
       },
     })
-    const html = render(statement('needs_clarification', ['invalid_date'], 6))
+    fixture.trackRow = true
+    const disputed = statement('needs_clarification', ['invalid_date'], 6)
+    const html = render(disputed)
     expect(html).toContain('Строка 3')
     expect(html).toContain('2026-12-02')
     expect(html).toContain('Проверьте дату')
     expect(html).not.toContain('Итоги выписки по валютам')
-    expect(html).not.toContain('transaction-drafts__notes')
+    fixture.rowActions[0]()
+    expect(render(disputed)).toContain('role="dialog" data-open="true"')
+    const correction: BankDraftRowEdit = {
+      accountId: 'card', currency: 'RUB', type: 'expense', date: '2026-12-03',
+      signedAmount: -100, description: 'Уточнено',
+    }
+    fixture.saveRow?.(correction)
+    await fixture.pendingMutation
+    await Promise.resolve()
+    expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 6, { row: correction })
+    expect(render(disputed)).toContain('role="dialog" data-open="false"')
+    fixture.rowActions[0]()
+    render(disputed)
     fixture.actions.get('Исключить')?.()
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 6, { excluded: true })
+    await fixture.pendingMutation
+    fixture.rowState = []
     expect(render(statement('excluded', ['excluded_by_user'], 7))).toContain('Вернуть')
     fixture.actions.get('Вернуть')?.()
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 7, { excluded: false })
-    expect(render(statement('already_accounted', ['exact_duplicate'], 8))).toContain('Восстановить')
+    const duplicate = statement('already_accounted', ['exact_duplicate'], 8)
+    expect(render(duplicate)).toContain('Дубли (1)')
+    fixture.rowActions[0]()
+    expect(render(duplicate)).toContain('role="dialog" data-open="true"')
     fixture.actions.get('Восстановить')?.()
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 8, { excluded: false })
-    expect(render(statement('applied', [], 9))).not.toContain('Исправить')
+    fixture.rowState = []
+    const restored = render(statement('needs_clarification', ['invalid_date'], 9))
+    expect(restored).not.toContain('Дубли (1)')
+    expect(restored).toContain('Нужно уточнить')
+    expect(restored).toContain('Проверьте дату')
   })
 
   it('totals actual bank writes by currency, including both sides of an applied transfer', () => {
@@ -478,12 +603,66 @@ describe('Draft diagnostics and results', () => {
       },
     }
     expect(readable(render(statement))).toContain('<dt>RUB · Расход · Операций 2</dt><dd>200 RUB</dd>')
-    expect(render(statement)).toContain('<strong>Расход</strong>')
+    expect(render(statement)).toContain('<h2>Расход</h2>')
     fixture.toggle?.({ detail: { checked: false } })
     const next = { ...statement, version: 7, proposals: statement.proposals.map(p => ({ ...p, id: `${p.id}-changed` })) }
     expect(readable(render(next))).toContain('<dt>RUB · Расход · Операций 1</dt><dd>100 RUB</dd>')
     expect(fixture.selection).toEqual({ version: 7, proposalIds: ['new-first-changed'] })
     expect(render({ ...statement, source: 'external' })).not.toContain('Сверка с выпиской')
+  })
+
+  it('keeps unchecked and incomplete bank rows available after confirming a subset', async () => {
+    const rows = [
+      { position: 1, proposalPosition: 1, status: 'selected', description: 'Поступление', reasons: [], matches: [] },
+      { position: 2, proposalPosition: 2, status: 'selected', description: 'Продукты', reasons: [], matches: [] },
+      { position: 3, status: 'needs_clarification', description: 'Снятие наличных', reasons: ['destination_account_required'], matches: [] },
+    ]
+    const report = { schemaVersion: 1, rows, totals: [], reconciliation: [] }
+    const initial = { ...draft, diagnostics: report }
+    const applied = {
+      ...initial, version: 3,
+      proposals: [{ ...draft.proposals[0], status: 'applied' as const }, draft.proposals[1]],
+      diagnostics: { ...report, rows: [{ ...rows[0], status: 'applied' }, ...rows.slice(1)] },
+    }
+    fixture.runMutation = true
+    fixture.confirm.mockResolvedValueOnce(applied)
+
+    render(initial)
+    fixture.toggle?.({ detail: { checked: false } })
+    expect(readable(render(initial))).toContain('8 800 RUB')
+    fixture.actions.get('Применить выбранное')?.()
+    fixture.alert.mock.calls[0][0].buttons[1].handler()
+    await fixture.pendingMutation
+
+    expect(fixture.confirm).toHaveBeenCalledWith('package', { version: 2, proposalIds: ['payment'] })
+    expect(fixture.value).toHaveBeenCalledWith(['transaction-draft-packages', 'user', 'detail', 'package'], applied)
+    const html = render(applied)
+    expect(html).toContain('Применено')
+    expect(html).toContain('Продукты')
+    expect(html).toContain('Укажите счёт зачисления')
+    expect(fixture.queryEnabled).toBe(false)
+    fixture.toggle?.({ detail: { checked: true } })
+    expect(readable(render(applied))).toContain('9 000 RUB')
+    expect(fixture.selection).toEqual({ version: 3, proposalIds: ['refund'] })
+  })
+
+  it('opens the applied row for inspection without offering editing or restoring', () => {
+    fixture.trackRow = true
+    const applied = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: {
+      schemaVersion: 1, totals: [], reconciliation: [], rows: [{
+        position: 6, status: 'applied', description: 'Проезд', signedAmount: -42, date: '2026-12-10',
+        currency: 'RUB', screenshotId: 'Банк', screenshotRow: 2, reasons: [], matches: [],
+      }],
+    } }
+    render(applied)
+    fixture.rowActions[0]()
+    const html = render(applied)
+    expect(html).toContain('role="dialog" data-open="true"')
+    expect(html).toContain('Применено')
+    expect(html).toContain('Снимок Банк · Строка выписки 2')
+    expect(html).not.toContain('Восстановить')
+    expect(html).not.toContain('Исключить')
+    expect(fixture.saveRow).toBeUndefined()
   })
 
   it('keeps completed packages in history and opens diagnostics at the same route', () => {

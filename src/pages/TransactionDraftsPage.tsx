@@ -11,7 +11,8 @@ import { AppContent } from '@/components/layout/AppContent'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
-import { BankDraftSelection, BankDraftSummary, BankRowEvidence, bankDraftSource, bankReport, bankRowProposal, type BankDraftRow } from './transactionDrafts/BankDraftReview'
+import { BankDraftSelection, BankDraftSummary, bankDraftSource, bankReport } from './transactionDrafts/BankDraftReview'
+import { BankDraftRows } from './transactionDrafts/BankDraftRows'
 import { ExpenseCostProposal, ExpenseCostSummary, expenseCostSource } from './transactionDrafts/ExpenseCostReview'
 import { DraftRowActions } from './transactionDrafts/DraftRowActions'
 import { draftMoney } from './transactionDrafts/draftMoney'
@@ -136,6 +137,28 @@ type ReviewSectionProps = Pick<DraftReviewProps, 'draft' | 'userId'> & { review:
 
 export function DraftReview({ draft, userId, openLatest }: DraftReviewProps) {
   const review = useDraftReview(draft, userId, openLatest)
+  const report = bankReport(draft)
+  const open = draft.status === 'draft'
+  if (report) return <div className="transaction-drafts__review bank-draft">
+    <details className="bank-draft__disclosure">
+      <summary>Сверка, итоги и остатки</summary>
+      <div className="bank-draft__overview">
+        <BankDraftSummary report={report} />
+        <DraftOverview draft={draft} chosen={review.chosen} />
+        {open && <section className="transaction-drafts__section">
+          <h2>Остаток после применения</h2>
+          <DraftBalancePreview review={review} />
+        </section>}
+      </div>
+    </details>
+    {open && review.hasPending && <div className="bank-draft__toolbar">
+      <span aria-live="polite">Выбрано {review.chosenIds.length}</span>
+      <SelectAllButton review={review} />
+    </div>}
+    <BankDraftRows rows={report.rows} draft={draft} review={review} userId={userId} conflictTitles={conflictTitles} />
+    <ReviewProblems draft={draft} review={review} />
+    {open && <ConfirmationAction review={review} />}
+  </div>
   return <div className="transaction-drafts__review">
     <DraftOverview draft={draft} chosen={review.chosen} />
     <ReviewRows draft={draft} userId={userId} review={review} />
@@ -145,12 +168,10 @@ export function DraftReview({ draft, userId, openLatest }: DraftReviewProps) {
 }
 
 function DraftOverview({ draft, chosen }: { draft: TransactionDraft; chosen: TransactionDraftProposal[] }) {
-  const report = bankReport(draft)
   const applied = draft.status === 'applied'
   return <>
     {applied && <p role="status">Пакет применён{draft.appliedAt && ` · ${DATE.format(new Date(draft.appliedAt))}`}</p>}
     {draft.source === expenseCostSource && <ExpenseCostSummary draft={draft} />}
-    {report && <BankDraftSummary report={report} />}
     {draft.source === bankDraftSource && <BankDraftSelection applied={applied}
       proposals={applied ? draft.proposals.filter(p => p.status === 'applied') : chosen} />}
   </>
@@ -158,28 +179,26 @@ function DraftOverview({ draft, chosen }: { draft: TransactionDraft; chosen: Tra
 
 function ReviewRows(props: ReviewSectionProps) {
   const { draft, review } = props
-  const report = bankReport(draft)
   return <IonList aria-label="Операции пакета">
     {draft.status === 'draft' && review.hasPending && <IonListHeader className="transaction-drafts__select-all">
-      <IonButton fill="clear" disabled={review.allChosen || review.busy} onClick={review.selectAll}>Выбрать все</IonButton>
+      <SelectAllButton review={review} />
     </IonListHeader>}
-    {report ? report.rows.map(row => <ReviewRow key={row.position} {...props} row={row}
-      proposal={bankRowProposal(row, draft.proposals)} />)
-      : draft.proposals.map(proposal => <ReviewRow key={proposal.id} {...props} proposal={proposal} />)}
+    {draft.proposals.map(proposal => <ReviewRow key={proposal.id} {...props} proposal={proposal} />)}
   </IonList>
 }
 
-function ReviewRow({ draft, review, row, proposal, userId }: ReviewSectionProps & {
-  row?: BankDraftRow; proposal?: TransactionDraftProposal;
-}) {
+function SelectAllButton({ review }: { review: ReviewControls }) {
+  return <IonButton fill="clear" disabled={review.allChosen || review.busy} onClick={review.selectAll}>Выбрать все</IonButton>
+}
+
+function ReviewRow({ draft, review, proposal, userId }: ReviewSectionProps & { proposal: TransactionDraftProposal }) {
   const fifo = draft.source === expenseCostSource
   return <IonItem>
     <div className="transaction-drafts__item">
-      {proposal && <ProposalSelector proposal={proposal} review={review} fifo={fifo} open={draft.status === 'draft'} />}
-      {row && <BankRowEvidence row={row} linked={!!proposal} />}
-      {fifo && proposal && <ExpenseCostProposal proposal={proposal} />}
-      {draft.source === transactionEditSource && proposal && <EditedTextFields proposal={proposal} />}
-      {draft.status === 'draft' && <DraftRowActions row={row} proposal={proposal} bankEditable={!!draft.bankRowsEditable}
+      <ProposalSelector proposal={proposal} review={review} fifo={fifo} open={draft.status === 'draft'} />
+      {fifo && <ExpenseCostProposal proposal={proposal} />}
+      {draft.source === transactionEditSource && <EditedTextFields proposal={proposal} />}
+      {draft.status === 'draft' && <DraftRowActions proposal={proposal} bankEditable={false}
         userId={userId} busy={review.busy} save={review.saveRow} />}
     </div>
   </IonItem>
@@ -224,13 +243,19 @@ function DraftConfirmation({ review }: { review: ReviewControls }) {
   return <section className="transaction-drafts__balances" aria-labelledby="draft-balances-heading">
     <h2 id="draft-balances-heading">Остаток после применения</h2>
     <DraftBalancePreview review={review} />
+    <ConfirmationAction review={review} />
+  </section>
+}
+
+function ConfirmationAction({ review }: { review: ReviewControls }) {
+  return <>
     {(review.balances.isError || review.confirm.isError) && <DraftRetry
       message={review.conflicts.size ? 'Проверьте отмеченные конфликты в списке' : 'Не удалось проверить или применить выборку'}
       retry={review.refresh} />}
     <IonButton expand="block" disabled={!review.canConfirm} onClick={review.requestConfirmation}>
       {review.confirm.isPending ? 'Применяем…' : 'Применить выбранное'}
     </IonButton>
-  </section>
+  </>
 }
 
 function DraftProposalText({ proposal, conflict, fifo }: { proposal: TransactionDraftProposal; conflict?: DraftConflictReason; fifo: boolean }) {

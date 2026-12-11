@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { IonButton, IonCheckbox, IonInput, IonItem, IonList, IonModal, IonSelect, IonSelectOption } from '@ionic/react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { accountsApi, type Account } from '@/api/accounts'
 import type { BankDraftRowEdit } from '@/api/transactionDrafts'
 import type { Transaction, TransactionType } from '@/api/transactions'
+import { AccountSelect } from '@/components/AccountSelect'
 import { AppContent } from '@/components/layout/AppContent'
 import { EntityFormHeader } from '@/components/EntityForm'
+import { TransactionDescriptionInput } from '@/components/TransactionDescriptionInput'
 import { filterDecimalInput, parseDecimal } from '@/lib/decimal'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import type { BankDraftRow } from './BankDraftReview'
@@ -60,17 +62,6 @@ function replacement(values: FormValues, type: TransactionType, source: Account,
   return row
 }
 
-function AccountField({ label, accounts, value, change }: {
-  label: string; accounts: Account[]; value: string; change: (value: string) => void
-}) {
-  return <IonItem>
-    <IonSelect label={label} labelPlacement="stacked" placeholder="Выберите счёт" value={value}
-      okText="Выбрать" cancelText="Отмена" onIonChange={event => change(event.detail.value)}>
-      {accounts.map(account => <IonSelectOption key={account.id} value={account.id}>{account.name} · {account.currency}</IonSelectOption>)}
-    </IonSelect>
-  </IonItem>
-}
-
 function validTransfer(values: FormValues, source: Account, destination?: Account) {
   if (values.type !== 'transfer') return true
   if (!destination || destination.id === source.id) return false
@@ -92,7 +83,7 @@ function TransferFields({ values, accounts, update, creditCurrency }: {
 }) {
   if (values.type !== 'transfer') return null
   return <>
-    <AccountField label="Счёт зачисления" accounts={accounts} value={values.toAccountId} change={value => update('toAccountId', value)} />
+    <AccountSelect label="Счёт зачисления" accounts={accounts} value={values.toAccountId} onChange={value => update('toAccountId', value)} />
     {creditCurrency && <IonItem><IonInput label={`Сумма зачисления · ${creditCurrency}`} labelPlacement="stacked"
       inputmode="decimal" value={values.toAmount} onIonInput={event => update('toAmount', filterDecimalInput(readInput(event)))} required /></IonItem>}
   </>
@@ -102,7 +93,7 @@ function BankDraftFields({ values, accounts, update, source, destination, hasMat
   values: FormValues; accounts: Account[]; update: UpdateField; source?: Account; destination?: Account; hasMatches: boolean;
 }) {
   return <IonList>
-    <AccountField label="Счёт" accounts={accounts} value={values.accountId} change={value => update('accountId', value)} />
+    <AccountSelect label="Счёт" accounts={accounts} value={values.accountId} onChange={value => update('accountId', value)} />
     <IonItem>
       <IonSelect label="Тип операции" labelPlacement="stacked" placeholder="Выберите тип" value={values.type} okText="Выбрать" cancelText="Отмена"
         onIonChange={event => update('type', event.detail.value)}>
@@ -115,8 +106,7 @@ function BankDraftFields({ values, accounts, update, source, destination, hasMat
       value={values.amount} onIonInput={event => update('amount', filterDecimalInput(readInput(event)))} required /></IonItem>
     <TransferFields values={values} accounts={accounts} update={update}
       creditCurrency={creditCurrency(source, destination)} />
-    <IonItem><IonInput label="Описание" labelPlacement="stacked" value={values.description} maxlength={2000}
-      onIonInput={event => update('description', readInput(event))} /></IonItem>
+    <TransactionDescriptionInput value={values.description} maxLength={2000} onChange={value => update('description', value)} />
     {hasMatches && <IonItem><IonCheckbox checked={values.includePossibleDuplicate}
       onIonChange={event => update('includePossibleDuplicate', event.detail.checked)}>Это отдельная операция</IonCheckbox></IonItem>}
   </IonList>
@@ -137,9 +127,10 @@ function validatedEdit(values: FormValues, source?: Account, destination?: Accou
   return replacement(values, values.type, source, destination)
 }
 
-export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error }: {
+export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error, actions, details }: {
   row?: BankDraftRow; tx?: Transaction | null; userId: string; saving: boolean; open: boolean; error?: string;
   close: () => void; dismiss: () => void; save: (value: BankDraftRowEdit) => void;
+  actions?: ReactNode; details?: ReactNode;
 }) {
   const [values, setValues] = useState(() => startingValues(row, tx))
   const accountQuery = useQuery({ queryKey: ['accounts', userId, 'draft-edit'], queryFn: () => accountsApi.list() })
@@ -158,13 +149,15 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
   }
 
   return <IonModal isOpen={open} onDidDismiss={dismiss} canDismiss={!saving}>
-    <EntityFormHeader title="Исправить строку" onCancel={close} onSubmit={submit} disabled={!ready} pending={saving} />
-    <AppContent>
+    <EntityFormHeader title="Операция из выписки" onCancel={close} onSubmit={submit} disabled={!ready} pending={saving} />
+    <AppContent className="transaction-form-content">
       <AccountsStatus query={accountQuery} />
       {error && <p role="alert">{error}</p>}
       <form onSubmit={submit}>
         <BankDraftFields values={values} accounts={accounts} update={update} source={source} destination={destination} hasMatches={!!row?.matches.length} />
       </form>
+      {details}
+      {actions}
     </AppContent>
   </IonModal>
 }
