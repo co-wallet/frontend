@@ -77,8 +77,7 @@
   font-size: 1.25rem;
 }
 
-.transaction-drafts__section p,
-.transaction-drafts__evidence p {
+.transaction-drafts__section p {
   margin: .375rem 0;
 }
 
@@ -118,7 +117,114 @@
   cursor: pointer;
 }
 
-.transaction-drafts__notes {
-  margin: .375rem 0;
-  padding-inline-start: 1.25rem;
+.bank-draft {
+  gap: .5rem;
+}
+
+.bank-draft__disclosure {
+  border-block: 1px solid var(--ion-color-step-200, var(--ion-border-color));
+}
+
+.bank-draft__disclosure > summary {
+  font-weight: 600;
+}
+
+.bank-draft__overview {
+  display: grid;
+  gap: 1rem;
+  padding-block-end: .75rem;
+}
+
+.bank-draft__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  color: var(--transaction-secondary-text);
+}
+
+.bank-draft__toolbar ion-button,
+.bank-draft__restore {
+  min-height: 2.75rem;
+}
+
+.bank-draft__list {
+  padding: 0;
+}
+
+.bank-draft__row {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.bank-draft__selection {
+  display: grid;
+  place-items: center;
+}
+
+.bank-draft__selection ion-checkbox {
+  width: auto;
+  min-width: 2.75rem;
+  justify-content: center;
+}
+
+.bank-draft__row .transaction-item {
+  --padding-start: 0;
+}
+
+.bank-draft__restore {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.bank-draft__notes {
+  display: grid;
+  gap: .125rem;
+  color: var(--transaction-secondary-text);
+  font-size: .8125rem;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bank-draft__status--needs_clarification,
+.bank-draft__status--possible_duplicate,
+.bank-draft__status--already_accounted {
+  justify-self: start;
+  width: fit-content;
+  padding: .0625rem .375rem;
+  border-radius: .375rem;
+}
+
+.bank-draft__status--needs_clarification {
+  color: var(--ion-text-color);
+  background: rgba(var(--ion-color-warning-rgb), .25);
+}
+
+.bank-draft__status--possible_duplicate,
+.bank-draft__status--already_accounted {
+  color: var(--ion-text-color);
+  background: var(--ion-color-step-150, var(--ion-color-light));
+}
+
+.bank-draft__details {
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.bank-draft__details p {
+  margin-block: .375rem;
+}
+
+@media (max-width: 480px) {
+  .transaction-drafts:has(.bank-draft) .app-content-body {
+    padding-inline: .625rem;
+  }
+
+  .bank-draft__row .transaction-item__label h2,
+  .bank-draft__row .transaction-item__label p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

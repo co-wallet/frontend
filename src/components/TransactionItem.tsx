@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   IonIcon,
   IonItem,
@@ -18,7 +19,7 @@ import {
 import type { Account } from '@/api/accounts'
 import type { Category } from '@/api/categories'
 import type { Currency } from '@/api/currencies'
-import type { Transaction } from '@/api/transactions'
+import type { Transaction, TransactionType } from '@/api/transactions'
 import {
   CategoryIcon,
   UNCATEGORIZED_CATEGORY_ICON,
@@ -127,42 +128,32 @@ export function TransactionItem({
     showConvertedAmount && convertedUserAmount != null ? defaultCurrency : tx.currency,
     tx.type,
   )
-  const amountClass = `transaction-item__amount transaction-item__amount--${tx.type}`
-
   const item = (
-      <IonItem
-        detail={false}
-        lines="full"
-        className="transaction-item"
-        onClick={() => onEdit(tx.id)}
+      <TransactionListItem
+        type={tx.type}
+        category={category}
+        title={title}
+        meta={meta}
+        amount={primaryAmount}
+        accessibleLabel={`${title}. ${meta}. ${TRANSACTION_TYPE_LABELS[tx.type]} ${displayAmount} ${tx.currency}${shared ? `. Доля пользователя ${userAmount} ${tx.currency}` : ''}${destinationAmount ? `. На счёт ${destinationAmount}` : ''}`}
+        onOpen={() => onEdit(tx.id)}
+        amountDetails={<>
+          {shared && (
+            <span className="transaction-item__amount-meta">
+              <IonIcon icon={peopleOutline} aria-hidden="true" />
+              {userShareAmount}
+            </span>
+          )}
+          {secondaryAmounts.map((secondaryAmount) => (
+            <span key={secondaryAmount} className="transaction-item__amount-meta">{secondaryAmount}</span>
+          ))}
+          {!tx.readOnly && tx.type !== 'transfer' && tx.currency !== defaultCurrency && convertedAmount == null && (
+            <span className="transaction-item__amount-meta">
+              Нет курса для пересчёта в {defaultCurrency}
+            </span>
+          )}
+        </>}
       >
-        <button
-          type="button"
-          className="transaction-item__open"
-          aria-label={`${title}. ${meta}. ${TRANSACTION_TYPE_LABELS[tx.type]} ${displayAmount} ${tx.currency}${shared ? `. Доля пользователя ${userAmount} ${tx.currency}` : ''}${destinationAmount ? `. На счёт ${destinationAmount}` : ''}`}
-        />
-        {tx.type === 'transfer' ? (
-          <div slot="start" className="transaction-item__icon transaction-item__icon--transfer">
-            <IonIcon icon={swapHorizontalOutline} aria-hidden="true" />
-          </div>
-        ) : (
-          <span slot="start" className="transaction-item__category-icon">
-            {category ? (
-              <CategoryIcon value={category.icon} type={category.type} size={40} />
-            ) : (
-              <CategoryIcon
-                value={UNCATEGORIZED_CATEGORY_ICON}
-                type={tx.type === 'income' ? 'income' : 'expense'}
-                size={40}
-                ariaLabel="Без категории"
-              />
-            )}
-          </span>
-        )}
-
-        <IonLabel className="transaction-item__label">
-          <h2>{title}</h2>
-          <p className={tx.type === 'transfer' ? 'transaction-item__transfer-accounts' : undefined}>{meta}</p>
           {showTags && !!tx.tags?.length && (
             <p className="transaction-item__tags">
               {tx.tags.map((tag) => tagHref ? (
@@ -178,26 +169,7 @@ export function TransactionItem({
               ) : <span key={tag.id}>#{tag.name}</span>)}
             </p>
           )}
-        </IonLabel>
-
-        <IonNote slot="end" className="transaction-item__amounts">
-          <span className={amountClass}>{primaryAmount}</span>
-          {shared && (
-            <span className="transaction-item__amount-meta">
-              <IonIcon icon={peopleOutline} aria-hidden="true" />
-              {userShareAmount}
-            </span>
-          )}
-          {secondaryAmounts.map((secondaryAmount) => (
-            <span key={secondaryAmount} className="transaction-item__amount-meta">{secondaryAmount}</span>
-          ))}
-          {!tx.readOnly && tx.type !== 'transfer' && tx.currency !== defaultCurrency && convertedAmount == null && (
-            <span className="transaction-item__amount-meta">
-              Нет курса для пересчёта в {defaultCurrency}
-            </span>
-          )}
-        </IonNote>
-      </IonItem>
+      </TransactionListItem>
   )
 
   if (!swipeActions) return item
@@ -226,4 +198,42 @@ export function TransactionItem({
       </IonItemOptions>}
     </IonItemSliding>
   )
+}
+
+function TransactionListIcon({ type, category }: { type?: TransactionType; category?: Category }) {
+  if (type === 'transfer') {
+    return <div slot="start" className="transaction-item__icon transaction-item__icon--transfer">
+      <IonIcon icon={swapHorizontalOutline} aria-hidden="true" />
+    </div>
+  }
+  return <span slot="start" className="transaction-item__category-icon">
+    <CategoryIcon value={category ? category.icon : UNCATEGORIZED_CATEGORY_ICON} type={category?.type ?? (type === 'income' ? 'income' : 'expense')}
+      size={40} ariaLabel={category ? undefined : 'Без категории'} />
+  </span>
+}
+
+export function TransactionListItem({ type, category, title, meta, amount, amountDetails, children, accessibleLabel, onOpen }: {
+  type?: TransactionType
+  category?: Category
+  title: string
+  meta: string
+  amount?: string
+  amountDetails?: ReactNode
+  children?: ReactNode
+  accessibleLabel?: string
+  onOpen?: () => void
+}) {
+  return <IonItem detail={false} lines="full" className="transaction-item" onClick={onOpen}>
+    {onOpen && <button type="button" className="transaction-item__open" aria-label={accessibleLabel} />}
+    <TransactionListIcon type={type} category={category} />
+    <IonLabel className="transaction-item__label">
+      <h2>{title}</h2>
+      <p className={type === 'transfer' ? 'transaction-item__transfer-accounts' : undefined}>{meta}</p>
+      {children}
+    </IonLabel>
+    {amount && <IonNote slot="end" className="transaction-item__amounts">
+      <span className={`transaction-item__amount transaction-item__amount--${type}`}>{amount}</span>
+      {amountDetails}
+    </IonNote>}
+  </IonItem>
 }

@@ -29,6 +29,12 @@ vi.mock('@tanstack/react-query', () => ({
   ], isPending: fixture.pending, isError: fixture.failed }),
 }))
 vi.mock('@/components/layout/AppContent', () => ({ AppContent: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
+vi.mock('@/components/AccountSelect', () => ({ AccountSelect: ({ label, value, onChange }: {
+  label: string; value: string; onChange: (id: string) => void;
+}) => {
+  fixture.handlers.set(label, event => onChange(event.detail.value ?? ''))
+  return <div aria-label={label} data-selected={value} />
+} }))
 vi.mock('@/components/EntityForm', () => ({ EntityFormHeader: ({ onSubmit, disabled }: { onSubmit: () => void; disabled: boolean }) => {
   fixture.submit = disabled ? undefined : onSubmit
   return <button disabled={disabled}>Сохранить</button>

@@ -40,7 +40,7 @@ interface BankReconciliation extends Partial<BankGroup> {
   recognizedAmount?: string
   difference?: string
 }
-interface BankReport { schemaVersion: number; rows: BankDraftRow[]; totals: BankTotals[]; reconciliation: BankReconciliation[] }
+export interface BankReport { schemaVersion: number; rows: BankDraftRow[]; totals: BankTotals[]; reconciliation: BankReconciliation[] }
 
 const statusTitles: Record<BankRowStatus, string> = {
   selected: 'Новая операция', needs_clarification: 'Нужно уточнить', possible_duplicate: 'Возможный дубль',
@@ -94,24 +94,15 @@ function matchTitle(match: Match) {
   return match.kind === 'row' ? `Строка ${match.position}` : matchTitles[match.kind] ?? 'Совпадение'
 }
 
-export function BankRowEvidence({ row, linked }: { row: BankDraftRow; linked: boolean }) {
-  return <div className="transaction-drafts__evidence">
-    {!linked && <BankRowHeading row={row} />}
-    <p>{statusTitles[row.status]}{row.screenshotId && ` · Снимок ${row.screenshotId}`}
-      {row.screenshotRow ? ` · Строка выписки ${row.screenshotRow}` : ''}</p>
-    {row.reasons.filter(reason => reason in reasonTitles).map(reason => <p key={reason}>{reasonTitles[reason]}</p>)}
-    {row.matches.length > 0 && <ul className="transaction-drafts__notes">
-      {row.matches.map((match, index) => <li key={index}>{matchTitle(match)} · {reasonTitles[match.reason] ?? 'Проверьте совпадение'}</li>)}
-    </ul>}
-  </div>
+export function bankRowStatus(row: BankDraftRow) {
+  return row.status === 'selected' ? undefined : statusTitles[row.status]
 }
 
-function BankRowHeading({ row }: { row: BankDraftRow }) {
-  const title = row.description || (row.type && TRANSACTION_TYPE_LABELS[row.type]) || `Строка ${row.position}`
-  const amount = row.signedAmount == null ? undefined : draftMoney(row.signedAmount, row.currency ?? '')
-  const accounts = [row.accountName, row.toAccountName].filter(Boolean).join(' → ')
-  const details = [row.date?.slice(0, 10), amount, accounts].filter(Boolean).join(' · ')
-  return <><strong>{title}</strong><p>{details}</p></>
+export function bankRowReasons(row: BankDraftRow) {
+  return [
+    ...row.reasons.map(reason => reasonTitles[reason]).filter(Boolean),
+    ...row.matches.map(match => `${matchTitle(match)} · ${reasonTitles[match.reason] ?? 'Проверьте совпадение'}`),
+  ]
 }
 
 function BankReconciliationItem({ row }: { row: BankReconciliation }) {
