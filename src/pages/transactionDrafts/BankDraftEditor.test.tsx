@@ -170,3 +170,10 @@ it('requires a calendar date even when the remaining row fields are known', () =
   render()
   expect(fixture.submit).toBeDefined()
 })
+
+it('shows a recognized zero transfer credit while requiring correction', () => {
+  const html = render({ row: { ...row, status: 'needs_clarification', type: 'transfer', accountId: 'rub',
+    toAccountId: 'amd', toAmount: 0, date: '2026-12-06', reasons: ['destination_invalid_amount'] } })
+  expect(html).toMatch(/aria-label="Сумма зачисления · AMD"[^>]*value="0"/)
+  expect(fixture.submit).toBeUndefined()
+})
