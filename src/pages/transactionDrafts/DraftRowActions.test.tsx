@@ -101,6 +101,7 @@ it('limits editing to eligible rows and allows rejected proposals to be restored
   expect(render({ proposal: { ...proposal, status: 'pending', after: null } })).not.toContain('Исправить')
   const rejected = render({ proposal: { ...proposal, status: 'excluded' } })
   expect(rejected).not.toContain('Исправить')
+  expect(rejected).not.toContain('Исключить')
   expect(rejected).toContain('Вернуть')
   expect(render({ proposal: undefined, bankEditable: false,
     row: { position: 2, status: 'needs_clarification', reasons: [], matches: [] },

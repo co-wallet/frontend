@@ -162,3 +162,11 @@ it('prefills the recognized account and date and requires an unknown amount and 
   expect(html).toContain('aria-label="Тип операции" data-selected=""')
   expect(html).toMatch(/aria-label="Описание"[^>]*value=""/)
 })
+
+it('requires a calendar date even when the remaining row fields are known', () => {
+  render({ row: { ...row, status: 'needs_clarification', accountId: 'rub', reasons: ['invalid_date'] } })
+  expect(fixture.submit).toBeUndefined()
+  field('Дата', '2026-12-06')
+  render()
+  expect(fixture.submit).toBeDefined()
+})
