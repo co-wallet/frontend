@@ -55,7 +55,7 @@ function App() {
           <ProtectedRoute><TransactionDraftsPage /></ProtectedRoute>
         </Route>
         <Route exact path={`${transactionDraftsPath}/:packageID`}>
-          <ProtectedRoute><TransactionDraftPage /></ProtectedRoute>
+          <ProtectedRoute returnAfterLogin><TransactionDraftPage /></ProtectedRoute>
         </Route>
         <Route exact path="/transactions/filtered/:depth">
           <ProtectedRoute><TransactionsPage /></ProtectedRoute>

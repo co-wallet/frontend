@@ -1,27 +1,29 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { IonButton, IonCheckbox, IonItem, IonLabel, IonList, IonListHeader, IonPage, useIonAlert, useIonViewWillEnter } from '@ionic/react'
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
+import { IonButton, IonCheckbox, IonItem, IonLabel, IonList, IonListHeader, IonPage, useIonRouter, useIonViewWillEnter } from '@ionic/react'
 import { isAxiosError } from 'axios'
 import {
   transactionDraftsApi, transactionDraftsPath, type DraftConflictReason, type TransactionDraft,
-  type TransactionDraftBalance, type TransactionDraftProposal, type TransactionDraftSelection,
+  type TransactionDraftBalance, type TransactionDraftProposal, type TransactionDraftSummary,
 } from '@/api/transactionDrafts'
-import type { Transaction } from '@/api/transactions'
 import { AppContent } from '@/components/layout/AppContent'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { TRANSACTION_TYPE_LABELS, formatCurrencyAmount } from '@/lib/transactionList'
+import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
+import { BankDraftSelection, BankDraftSummary, BankRowEvidence, bankDraftSource, bankReport, bankRowProposal, type BankDraftRow } from './transactionDrafts/BankDraftReview'
+import { ExpenseCostProposal, ExpenseCostSummary, expenseCostSource } from './transactionDrafts/ExpenseCostReview'
+import { DraftRowActions } from './transactionDrafts/DraftRowActions'
+import { draftMoney } from './transactionDrafts/draftMoney'
+import { detailKey, draftsKey, useDraftReview } from './transactionDrafts/useDraftReview'
 import './TransactionDraftsPage.css'
 
-const draftsKey = (userId: string | undefined) => ['transaction-draft-packages', userId] as const
-const detailKey = (userId: string | undefined, id: string) => [...draftsKey(userId), 'detail', id] as const
 const DATE = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' })
-const INTEGER = new Intl.NumberFormat('ru-RU')
 
 const sourceTitles: Record<string, string> = {
   bank_import: 'Банковские операции',
   rate_recalculation: 'Пересчёт по курсу',
+  [expenseCostSource]: 'Фактическая стоимость расходов',
 }
 
 const conflictTitles: Record<DraftConflictReason, string> = {
@@ -29,6 +31,8 @@ const conflictTitles: Record<DraftConflictReason, string> = {
   stale_transaction: 'Транзакция уже изменена',
   invalid_proposal: 'Операцию нужно уточнить',
   not_pending: 'Строка недоступна для применения',
+  stale_cost_basis: 'История для расчёта изменилась',
+  cost_history_busy: 'История обновляется. Повторите проверку',
 }
 
 const statusTitles: Record<Exclude<TransactionDraftProposal['status'], 'pending'>, string> = {
@@ -36,6 +40,26 @@ const statusTitles: Record<Exclude<TransactionDraftProposal['status'], 'pending'
   excluded: 'Исключено',
   skipped: 'Пропущено',
   conflict: 'Конфликт',
+}
+
+function draftTitle(draft?: TransactionDraftSummary) {
+  return sourceTitles[draft?.source ?? ''] ?? 'Пакет операций'
+}
+
+function DraftListItem({ draft }: { draft: TransactionDraftSummary }) {
+  return <IonItem routerLink={`${transactionDraftsPath}/${encodeURIComponent(draft.id)}`} detail>
+    <IonLabel>
+      <h2>{draftTitle(draft)}</h2>
+      <p>{DATE.format(new Date(draft.appliedAt ?? draft.createdAt))} · {draft.status === 'applied' ? 'Применён' : 'Черновик'}</p>
+    </IonLabel>
+  </IonItem>
+}
+
+function DraftHistory({ drafts }: { drafts: UseQueryResult<TransactionDraftSummary[]> }) {
+  if (drafts.isPending) return <p role="status">Загружаем черновики…</p>
+  if (drafts.isError) return <DraftRetry message="Не удалось загрузить черновики" retry={() => void drafts.refetch()} />
+  if (!drafts.data?.length) return <p>На этой странице нет пакетов</p>
+  return <IonList>{drafts.data.map(draft => <DraftListItem key={draft.id} draft={draft} />)}</IonList>
 }
 
 export function TransactionDraftsPage() {
@@ -51,21 +75,7 @@ export function TransactionDraftsPage() {
     <IonPage>
       <PageHeader title="Черновики" />
       <AppContent backHref="/transactions" className="transaction-drafts">
-        {drafts.isPending && <p role="status">Загружаем черновики…</p>}
-        {drafts.isError && <DraftRetry message="Не удалось загрузить черновики" retry={() => void drafts.refetch()} />}
-        {drafts.data?.length === 0 && <p>На этой странице нет пакетов</p>}
-        {!!drafts.data?.length && (
-          <IonList>
-            {drafts.data.map(draft => (
-              <IonItem key={draft.id} routerLink={`${transactionDraftsPath}/${encodeURIComponent(draft.id)}`} detail>
-                <IonLabel>
-                  <h2>{sourceTitles[draft.source] ?? 'Пакет операций'}</h2>
-                  <p>{DATE.format(new Date(draft.createdAt))} · {draft.status === 'applied' ? 'Применён' : 'Черновик'}</p>
-                </IonLabel>
-              </IonItem>
-            ))}
-          </IonList>
-        )}
+        <DraftHistory drafts={drafts} />
         <div className="transaction-drafts__pagination">
           {page > 1 && <IonButton fill="clear" onClick={() => setPage(page - 1)}>Предыдущая</IonButton>}
           {drafts.data?.length === 50 && <IonButton fill="clear" onClick={() => setPage(page + 1)}>Следующая</IonButton>}
@@ -78,6 +88,7 @@ export function TransactionDraftsPage() {
 export function TransactionDraftPage() {
   const userId = useAuthStore(state => state.user?.id)
   const queryClient = useQueryClient()
+  const router = useIonRouter()
   const { packageID } = useParams<{ packageID: string }>()
   const draft = useQuery({
     queryKey: detailKey(userId, packageID),
@@ -88,20 +99,23 @@ export function TransactionDraftPage() {
   useIonViewWillEnter(() => {
     if (userId) void queryClient.invalidateQueries({ queryKey: detailKey(userId, packageID) })
   }, [queryClient, userId, packageID])
-  const missing = isAxiosError(draft.error) && draft.error.response?.status === 404
-
   return (
     <IonPage>
-      <PageHeader title={draft.data ? sourceTitles[draft.data.source] ?? 'Пакет операций' : 'Пакет операций'} />
+      <PageHeader title={draftTitle(draft.data)} />
       <AppContent backHref={transactionDraftsPath} className="transaction-drafts">
-        {draft.isPending && <p role="status">Загружаем пакет…</p>}
-        {missing ? <p role="alert">Пакет недоступен</p> : draft.isError && (
-          <DraftRetry message="Не удалось загрузить пакет" retry={() => void draft.refetch()} />
-        )}
-        {userId && draft.data && !draft.isError && <DraftReview draft={draft.data} userId={userId} key={draft.data.id} />}
+        <DraftLoadStatus query={draft} />
+        {userId && draft.data && !draft.isError && <DraftReview draft={draft.data} userId={userId} key={draft.data.id}
+          openLatest={id => router.push(`${transactionDraftsPath}/${encodeURIComponent(id)}`, 'forward', 'replace')} />}
       </AppContent>
     </IonPage>
   )
+}
+
+function DraftLoadStatus({ query }: { query: UseQueryResult<TransactionDraft> }) {
+  if (query.isPending) return <p role="status">Загружаем пакет…</p>
+  if (isAxiosError(query.error) && query.error.response?.status === 404) return <p role="alert">Пакет недоступен</p>
+  if (query.isError) return <DraftRetry message="Не удалось загрузить пакет" retry={() => void query.refetch()} />
+  return null
 }
 
 function DraftRetry({ message, retry }: { message: string; retry: () => void }) {
@@ -113,148 +127,128 @@ function DraftRetry({ message, retry }: { message: string; retry: () => void }) 
   )
 }
 
-function responseConflicts(error: unknown) {
-  return isAxiosError<{ conflicts?: { proposalId: string; reason: DraftConflictReason }[] }>(error)
-    ? error.response?.data?.conflicts ?? []
-    : []
+type DraftReviewProps = { draft: TransactionDraft; userId: string; openLatest?: (id: string) => void }
+type ReviewControls = ReturnType<typeof useDraftReview>
+type ReviewSectionProps = Pick<DraftReviewProps, 'draft' | 'userId'> & { review: ReviewControls }
+
+export function DraftReview({ draft, userId, openLatest }: DraftReviewProps) {
+  const review = useDraftReview(draft, userId, openLatest)
+  return <div className="transaction-drafts__review">
+    <DraftOverview draft={draft} chosen={review.chosen} />
+    <ReviewRows draft={draft} userId={userId} review={review} />
+    <ReviewProblems draft={draft} review={review} />
+    {draft.status === 'draft' && <DraftConfirmation review={review} />}
+  </div>
 }
 
-export function DraftReview({ draft, userId }: { draft: TransactionDraft; userId: string }) {
-  const [omitted, setOmitted] = useState<Set<string>>(() => new Set())
-  const queryClient = useQueryClient()
-  const [presentAlert] = useIonAlert()
-  const open = draft.status === 'draft'
-  const packageKey = detailKey(userId, draft.id)
-  const pending = draft.proposals.filter(p => p.status === 'pending')
-  const proposalIds = pending.filter(p => !omitted.has(p.id)).map(p => p.id)
-  const selection = { version: draft.version, proposalIds }
-  const balances = useQuery({
-    queryKey: [...packageKey, 'balances', selection],
-    queryFn: ({ signal }) => transactionDraftsApi.balances(draft.id, selection, signal),
-    enabled: open && proposalIds.length > 0,
-    retry: false,
-  })
-  const confirm = useMutation({
-    mutationFn: (selected: TransactionDraftSelection) => transactionDraftsApi.confirm(draft.id, selected),
-    onSuccess(result) {
-      queryClient.setQueryData(packageKey, result)
-      for (const key of [[...draftsKey(userId), 'list'], ['transactions'], ['accounts'], ['analytics'], ['tags']]) {
-        void queryClient.invalidateQueries({ queryKey: key })
-      }
-    },
-  })
-  const conflicts = new Map([...responseConflicts(balances.error), ...responseConflicts(confirm.error)]
-    .map(({ proposalId, reason }) => [proposalId, reason]))
-  const hasSelection = proposalIds.length > 0
-  const canConfirm = open && hasSelection && balances.isSuccess && !balances.isFetching && !confirm.isPending
+function DraftOverview({ draft, chosen }: { draft: TransactionDraft; chosen: TransactionDraftProposal[] }) {
+  const report = bankReport(draft)
+  const applied = draft.status === 'applied'
+  return <>
+    {applied && <p role="status">Пакет применён{draft.appliedAt && ` · ${DATE.format(new Date(draft.appliedAt))}`}</p>}
+    {draft.source === expenseCostSource && <ExpenseCostSummary draft={draft} />}
+    {report && <BankDraftSummary report={report} />}
+    {draft.source === bankDraftSource && <BankDraftSelection applied={applied}
+      proposals={applied ? draft.proposals.filter(p => p.status === 'applied') : chosen} />}
+  </>
+}
 
-  function toggle(id: string, checked: boolean) {
-    confirm.reset()
-    setOmitted(previous => {
-      const next = new Set(previous)
-      if (checked) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
+function ReviewRows(props: ReviewSectionProps) {
+  const { draft, review } = props
+  const report = bankReport(draft)
+  return <IonList aria-label="Операции пакета">
+    {draft.status === 'draft' && review.hasPending && <IonListHeader className="transaction-drafts__select-all">
+      <IonButton fill="clear" disabled={review.allChosen || review.busy} onClick={review.selectAll}>Выбрать все</IonButton>
+    </IonListHeader>}
+    {report ? report.rows.map(row => <ReviewRow key={row.position} {...props} row={row}
+      proposal={bankRowProposal(row, draft.proposals)} />)
+      : draft.proposals.map(proposal => <ReviewRow key={proposal.id} {...props} proposal={proposal} />)}
+  </IonList>
+}
 
-  function requestConfirmation() {
-    if (!canConfirm) return
-    void presentAlert({
-      header: 'Применить выбранные операции?',
-      message: `Операций к применению: ${proposalIds.length}`,
-      buttons: [
-        { text: 'Отмена', role: 'cancel' },
-        { text: 'Применить', handler: () => confirm.mutate(selection) },
-      ],
-    })
-  }
-
-  function refresh() {
-    confirm.reset()
-    void queryClient.invalidateQueries({ queryKey: packageKey })
-  }
-
-  return (
-    <div className="transaction-drafts__review">
-      {!open && <p role="status">Пакет применён</p>}
-      <IonList aria-label="Операции пакета">
-        {open && pending.length > 0 && (
-          <IonListHeader className="transaction-drafts__select-all">
-            <IonButton
-              fill="clear"
-              disabled={proposalIds.length === pending.length || confirm.isPending}
-              onClick={() => {
-                confirm.reset()
-                setOmitted(new Set())
-              }}
-            >
-              Выбрать все
-            </IonButton>
-          </IonListHeader>
-        )}
-        {draft.proposals.map(proposal => (
-          <IonItem key={proposal.id}>
-            {open && proposal.status === 'pending' ? (
-              <IonCheckbox
-                checked={!omitted.has(proposal.id)} disabled={confirm.isPending} justify="start"
-                onIonChange={event => toggle(proposal.id, event.detail.checked)}
-              >
-                <DraftProposalText proposal={proposal} conflict={conflicts.get(proposal.id)} />
-              </IonCheckbox>
-            ) : <IonLabel><DraftProposalText proposal={proposal} /></IonLabel>}
-          </IonItem>
-        ))}
-      </IonList>
-      {open && (
-        <section className="transaction-drafts__balances" aria-labelledby="draft-balances-heading">
-          <h2 id="draft-balances-heading">Остаток после применения</h2>
-          {!hasSelection && <p>Выберите операции для расчёта остатка.</p>}
-          {hasSelection && balances.isFetching && <p role="status">Рассчитываем остаток…</p>}
-          {hasSelection && !balances.isFetching && balances.isSuccess && <ProjectedBalances balances={balances.data} />}
-          {(balances.isError || confirm.isError) && (
-            <DraftRetry
-              message={conflicts.size ? 'Проверьте отмеченные конфликты в списке' : 'Не удалось проверить или применить выборку'}
-              retry={refresh}
-            />
-          )}
-          <IonButton expand="block" disabled={!canConfirm} onClick={requestConfirmation}>
-            {confirm.isPending ? 'Применяем…' : 'Применить выбранное'}
-          </IonButton>
-        </section>
-      )}
+function ReviewRow({ draft, review, row, proposal, userId }: ReviewSectionProps & {
+  row?: BankDraftRow; proposal?: TransactionDraftProposal;
+}) {
+  const fifo = draft.source === expenseCostSource
+  return <IonItem>
+    <div className="transaction-drafts__item">
+      {proposal && <ProposalSelector proposal={proposal} review={review} fifo={fifo} open={draft.status === 'draft'} />}
+      {row && <BankRowEvidence row={row} linked={!!proposal} />}
+      {fifo && proposal && <ExpenseCostProposal proposal={proposal} />}
+      {draft.status === 'draft' && <DraftRowActions row={row} proposal={proposal} bankEditable={!!draft.bankRowsEditable}
+        userId={userId} busy={review.busy} save={review.saveRow} />}
     </div>
-  )
+  </IonItem>
 }
 
-function DraftProposalText({ proposal, conflict }: { proposal: TransactionDraftProposal; conflict?: DraftConflictReason }) {
+function ProposalSelector({ proposal, review, fifo, open }: {
+  proposal: TransactionDraftProposal; review: ReviewControls; fifo: boolean; open: boolean;
+}) {
+  const text = <DraftProposalText proposal={proposal} fifo={fifo} conflict={review.conflicts.get(proposal.id)} />
+  if (!open || proposal.status !== 'pending') return text
+  return <IonCheckbox checked={review.chosenIds.includes(proposal.id)} disabled={review.busy} justify="start"
+    onIonChange={event => review.toggle(proposal.id, event.detail.checked)}>{text}</IonCheckbox>
+}
+
+function staleCost(draft: TransactionDraft, review: ReviewControls) {
+  if (draft.status !== 'draft' || draft.source !== expenseCostSource) return false
+  const reasons = [...draft.proposals.map(proposal => proposal.conflict), ...review.conflicts.values()]
+  return reasons.some(reason => reason === 'stale_cost_basis' || reason === 'stale_transaction')
+}
+
+function ReviewProblems({ draft, review }: Pick<ReviewSectionProps, 'draft' | 'review'>) {
+  return <>
+    {staleCost(draft, review) && <IonButton fill="outline" disabled={review.busy}
+      onClick={() => review.refreshCost.mutate()}>Пересчитать по текущим данным</IonButton>}
+    {review.refreshCost.isError && <DraftRetry message="Не удалось пересчитать пакет. Загрузите актуальную версию" retry={review.refresh} />}
+    {review.edit.isError && <DraftRetry message="Не удалось изменить строку. Проверьте актуальную версию пакета" retry={review.refresh} />}
+  </>
+}
+
+function DraftBalancePreview({ review }: { review: ReviewControls }) {
+  if (!review.chosenIds.length) return <p>Выберите операции для расчёта остатка.</p>
+  if (review.balances.isFetching) return <p role="status">Рассчитываем остаток…</p>
+  if (review.balances.isSuccess) {
+    return review.balances.data.length
+      ? <ProjectedBalances balances={review.balances.data} />
+      : <p>Остатки по счетам не изменятся.</p>
+  }
+  return null
+}
+
+function DraftConfirmation({ review }: { review: ReviewControls }) {
+  return <section className="transaction-drafts__balances" aria-labelledby="draft-balances-heading">
+    <h2 id="draft-balances-heading">Остаток после применения</h2>
+    <DraftBalancePreview review={review} />
+    {(review.balances.isError || review.confirm.isError) && <DraftRetry
+      message={review.conflicts.size ? 'Проверьте отмеченные конфликты в списке' : 'Не удалось проверить или применить выборку'}
+      retry={review.refresh} />}
+    <IonButton expand="block" disabled={!review.canConfirm} onClick={review.requestConfirmation}>
+      {review.confirm.isPending ? 'Применяем…' : 'Применить выбранное'}
+    </IonButton>
+  </section>
+}
+
+function DraftProposalText({ proposal, conflict, fifo }: { proposal: TransactionDraftProposal; conflict?: DraftConflictReason; fifo: boolean }) {
   const tx = proposal.after ?? proposal.before
   const reason = conflict ?? proposal.conflict
-  return (
-    <span className="transaction-drafts__row">
-      <strong>{tx ? tx.description || TRANSACTION_TYPE_LABELS[tx.type] : 'Операция'}</strong>
-      {tx && (
-        <span>
-          {tx.date.slice(0, 10)} · {tx.accountName ?? tx.accountId} ·{' '}
-          {proposal.before && proposal.after && <>{draftAmount(proposal.before)} → </>}
-          {draftAmount(tx)}
-          {tx.toAccountName && <> → {tx.toAccountName}</>}
-        </span>
-      )}
-      {reason ? <span className="transaction-drafts__conflict">{conflictTitles[reason]}</span>
-        : proposal.status !== 'pending' && <span>{statusTitles[proposal.status]}</span>}
-    </span>
-  )
+  return <span className="transaction-drafts__row">
+    <strong>{tx ? tx.description || TRANSACTION_TYPE_LABELS[tx.type] : 'Операция'}</strong>
+    {tx && <ProposalDetails transaction={tx} before={proposal.before} showOldAmount={!fifo && !!proposal.after} />}
+    {proposal.status !== 'pending' && <span>{statusTitles[proposal.status]}</span>}
+    {reason && <span className="transaction-drafts__conflict">{conflictTitles[reason]}</span>}
+  </span>
 }
 
-function draftAmount(tx: Transaction) {
-  return formatCurrencyAmount(tx.amount, tx.currency)
-}
-
-function exactBalance(value: string, currency: string) {
-  const [whole, fraction] = value.replace(/^-/, '').split('.')
-  const decimals = fraction?.replace(/0+$/, '')
-  return `${value.startsWith('-') ? '−' : ''}${INTEGER.format(BigInt(whole))}${decimals ? `,${decimals.padEnd(2, '0')}` : ''} ${currency}`
+function ProposalDetails({ transaction: tx, before, showOldAmount }: {
+  transaction: NonNullable<TransactionDraftProposal['after']>; before: TransactionDraftProposal['before']; showOldAmount: boolean;
+}) {
+  return <span>
+    {tx.date.slice(0, 10)} · {tx.accountName ?? tx.accountId} ·{' '}
+    {showOldAmount && before && <>{draftMoney(before.amount, before.currency)} → </>}
+    {draftMoney(tx.amount, tx.currency)}
+    {tx.toAccountName && <> → {tx.toAccountName}</>}
+  </span>
 }
 
 export function ProjectedBalances({ balances }: { balances: TransactionDraftBalance[] }) {
@@ -263,7 +257,7 @@ export function ProjectedBalances({ balances }: { balances: TransactionDraftBala
       {balances.map(balance => (
         <div key={balance.accountId}>
           <dt>{balance.accountName}</dt>
-          <dd>{exactBalance(balance.projected, balance.currency)}</dd>
+          <dd>{draftMoney(balance.projected, balance.currency)}</dd>
         </div>
       ))}
     </dl>

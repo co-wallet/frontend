@@ -1,6 +1,6 @@
 import { AppContent } from '@/components/layout/AppContent'
 import { useState } from 'react'
-import { useHistory } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import {
   IonPage,
   IonHeader,
@@ -12,12 +12,20 @@ import {
   IonButton,
   IonText,
   IonSpinner,
+  useIonRouter,
 } from '@ionic/react'
 import { authApi } from '@/api/auth'
+import { transactionDraftsPath } from '@/api/transactionDrafts'
 import { useAuthStore } from '@/store/authStore'
 
-export function LoginPage() {
-  const history = useHistory()
+function loginDestination(search: string) {
+  const returnTo = new URLSearchParams(search).get('returnTo')
+  return returnTo?.startsWith(`${transactionDraftsPath}/`) ? returnTo : '/dashboard'
+}
+
+function useLogin() {
+  const router = useIonRouter()
+  const location = useLocation()
   const setAuth = useAuthStore((s) => s.setAuth)
 
   const [email, setEmail] = useState('')
@@ -32,7 +40,7 @@ export function LoginPage() {
     try {
       const { user, tokens } = await authApi.login(email, password)
       setAuth(tokens.accessToken, tokens.refreshToken, user)
-      history.replace('/dashboard')
+      router.push(loginDestination(location.search), 'root', 'replace')
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
       setError(msg ?? 'Ошибка входа')
@@ -40,6 +48,12 @@ export function LoginPage() {
       setLoading(false)
     }
   }
+
+  return { email, setEmail, password, setPassword, error, loading, handleSubmit }
+}
+
+export function LoginPage() {
+  const { email, setEmail, password, setPassword, error, loading, handleSubmit } = useLogin()
 
   return (
     <IonPage>
