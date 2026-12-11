@@ -19,10 +19,12 @@ import { detailKey, draftsKey, useDraftReview } from './transactionDrafts/useDra
 import './TransactionDraftsPage.css'
 
 const DATE = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium' })
+const transactionEditSource = 'transaction_edit'
 
 const sourceTitles: Record<string, string> = {
   bank_import: 'Банковские операции',
   rate_recalculation: 'Пересчёт по курсу',
+  [transactionEditSource]: 'Правка транзакции',
   [expenseCostSource]: 'Фактическая стоимость расходов',
 }
 
@@ -175,6 +177,7 @@ function ReviewRow({ draft, review, row, proposal, userId }: ReviewSectionProps 
       {proposal && <ProposalSelector proposal={proposal} review={review} fifo={fifo} open={draft.status === 'draft'} />}
       {row && <BankRowEvidence row={row} linked={!!proposal} />}
       {fifo && proposal && <ExpenseCostProposal proposal={proposal} />}
+      {draft.source === transactionEditSource && proposal && <EditedTextFields proposal={proposal} />}
       {draft.status === 'draft' && <DraftRowActions row={row} proposal={proposal} bankEditable={!!draft.bankRowsEditable}
         userId={userId} busy={review.busy} save={review.saveRow} />}
     </div>
@@ -238,6 +241,25 @@ function DraftProposalText({ proposal, conflict, fifo }: { proposal: Transaction
     {proposal.status !== 'pending' && <span>{statusTitles[proposal.status]}</span>}
     {reason && <span className="transaction-drafts__conflict">{conflictTitles[reason]}</span>}
   </span>
+}
+
+function EditedTextFields({ proposal: { before, after } }: { proposal: TransactionDraftProposal }) {
+  if (!before || !after) return null
+  return <div className="transaction-drafts__row">
+    <ChangedText label="Описание" before={before.description} after={after.description} />
+    <ChangedText label="Категория" before={categoryCaption(before)} after={categoryCaption(after)} />
+  </div>
+}
+
+function categoryCaption(transaction: NonNullable<TransactionDraftProposal['after']>) {
+  return transaction.categoryName ?? transaction.categoryId
+}
+
+function ChangedText({ label, before, after }: { label: string; before: string | null; after: string | null }) {
+  const previous = before || '—'
+  const proposed = after || '—'
+  if (previous === proposed) return null
+  return <span>{label} · {previous} → {proposed}</span>
 }
 
 function ProposalDetails({ transaction: tx, before, showOldAmount }: {

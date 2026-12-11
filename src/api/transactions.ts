@@ -32,6 +32,7 @@ export interface Transaction {
   defaultCurrency: string | null
   defaultCurrencyAmount: number | null
   categoryId: string | null
+  categoryName?: string | null
   description: string | null
   date: string
   createdBy: string

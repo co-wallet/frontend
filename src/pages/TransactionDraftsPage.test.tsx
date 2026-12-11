@@ -132,6 +132,56 @@ beforeEach(() => {
   fixture.busyMutation = -1
 })
 
+describe('Single transaction edit review', () => {
+  const before = {
+    type: 'expense', date: '2026-12-08', accountId: 'card', accountName: 'Карта', currency: 'RUB', amount: 120,
+    categoryId: 'grocery', categoryName: 'Продукты', description: 'Супермаркет',
+  } as Transaction
+  const edit: TransactionDraft = {
+    ...draft, source: 'transaction_edit', proposals: [{
+      id: 'edit', kind: 'update', status: 'pending', before,
+      after: { ...before, amount: 125.125, categoryId: 'dining', categoryName: 'Кафе', description: 'Ужин' } as Transaction,
+    }],
+  }
+
+  it('opens the edit package and shows the values on both sides before confirmation', () => {
+    fixture.package = edit
+    const html = readable(renderToStaticMarkup(<TransactionDraftPage />))
+    expect(html).toContain('<h1>Правка транзакции</h1>')
+    expect(html).toContain('Супермаркет → Ужин')
+    expect(html).toContain('Продукты → Кафе')
+    expect(html).toContain('120 RUB → 125,125 RUB')
+    expect(fixture.submitted).not.toHaveBeenCalled()
+  })
+
+  it('shows a cleared description and an unchanged category without a redundant category comparison', () => {
+    const html = render({ ...edit, proposals: [{ ...edit.proposals[0], after: { ...before, description: '' } }] })
+    expect(html).toContain('Супермаркет → —')
+    expect(html).not.toContain('Категория ·')
+  })
+
+  it('shows a category change when the original category is empty and the new name is unavailable', () => {
+    const html = render({ ...edit, proposals: [{
+      ...edit.proposals[0], before: { ...before, categoryId: null, categoryName: null },
+      after: { ...before, categoryId: 'dining', categoryName: undefined },
+    }] })
+    expect(html).toContain('Категория · — → dining')
+    expect(html).not.toContain('Описание ·')
+  })
+
+  it.each([
+    ['access_changed', 'Доступ к счёту изменился'],
+    ['stale_transaction', 'Транзакция уже изменена'],
+  ] as const)('blocks confirmation after %s', (conflict, message) => {
+    const html = render({ ...edit, proposals: [{
+      ...edit.proposals[0], status: 'conflict', conflict, before: null, after: null,
+    }] })
+    expect(html).toContain(message)
+    expect(html).toContain('<button disabled="">Применить выбранное</button>')
+    expect(html).not.toContain('Супермаркет')
+  })
+})
+
 describe('Transaction draft balance review', () => {
   it('requests the selected pending rows and refreshes the amount when a row is unchecked', () => {
     const initial = readable(render())
