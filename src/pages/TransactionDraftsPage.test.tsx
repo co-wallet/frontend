@@ -294,6 +294,11 @@ describe('Transaction draft balance review', () => {
     expect(fixture.queryEnabled).toBe(false)
   })
 
+  it('allows the original proposal actions only while a legacy draft is open', () => {
+    expect(render()).toContain('Вернуть')
+    expect(render({ ...draft, status: 'applied' })).not.toContain('Вернуть')
+  })
+
   it('requires explicit confirmation before submitting only the selected rows', () => {
     fixture.omitted = new Set(['refund'])
     render()
@@ -629,9 +634,11 @@ describe('Draft diagnostics and results', () => {
     fixture.runMutation = true
     fixture.confirm.mockResolvedValueOnce(applied)
 
-    render(initial)
+    expect(render(initial)).toContain('Выбрано 2')
     fixture.toggle?.({ detail: { checked: false } })
-    expect(readable(render(initial))).toContain('8 800 RUB')
+    const selected = readable(render(initial))
+    expect(selected).toContain('Выбрано 1')
+    expect(selected).toContain('8 800 RUB')
     fixture.actions.get('Применить выбранное')?.()
     fixture.alert.mock.calls[0][0].buttons[1].handler()
     await fixture.pendingMutation
