@@ -368,12 +368,14 @@ describe('Draft diagnostics and results', () => {
     expect(duplicates).toContain('Точный дубль')
     expect(duplicates).toContain('Возможный дубль')
     expect(duplicates).toContain('Совпадает идентификатор банка')
+    expect(duplicates).toContain('class="bank-draft__status bank-draft__status--possible_duplicate"')
     const main = html.replace(duplicates, '')
     expect(main).toContain('transaction-item__open')
     expect(main).toContain('+1 000,1234 RUB')
     expect(main).toContain('Карта')
-    expect(main).toContain('Нужно уточнить')
-    expect(main).toContain('Укажите счёт зачисления')
+    expect(main).toContain('class="bank-draft__status bank-draft__status--needs_clarification">Нужно уточнить</strong>')
+    expect(main).toContain('<span>Укажите счёт зачисления</span>')
+    expect(main).not.toContain('<span></span>')
     expect(main).toContain('Книга')
     expect(main).toContain('Исключено')
     expect(main).not.toContain('Новая операция')
@@ -661,6 +663,22 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('Применено')
     expect(html).toContain('Снимок Банк · Строка выписки 2')
     expect(html).not.toContain('Восстановить')
+    expect(html).not.toContain('Исключить')
+    expect(fixture.saveRow).toBeUndefined()
+  })
+
+  it('disables bank edits when the linked operation has lost account access', () => {
+    fixture.trackRow = true
+    const data: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [
+      { ...draft.proposals[0], status: 'conflict', conflict: 'access_changed' },
+    ], diagnostics: { schemaVersion: 1, reconciliation: [], totals: [], rows: [{
+      position: 1, proposalPosition: 1, status: 'needs_clarification', reasons: ['account_unavailable'], matches: [],
+    }] } }
+    expect(render(data)).toContain('Доступ к счёту изменился')
+    fixture.rowActions[0]()
+    const html = render(data)
+    expect(html).toContain('role="dialog" data-open="true"')
+    expect(html).toContain('Закрыть')
     expect(html).not.toContain('Исключить')
     expect(fixture.saveRow).toBeUndefined()
   })
