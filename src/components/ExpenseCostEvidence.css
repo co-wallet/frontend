@@ -1,0 +1,46 @@
+.expense-cost__part,
+.expense-cost__sources > li {
+  display: grid;
+  gap: .25rem;
+}
+
+.expense-cost__part {
+  padding: .75rem;
+  border: 1px solid var(--ion-color-step-200, var(--ion-border-color));
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+
+.expense-cost__details > summary {
+  min-height: 2.75rem;
+  padding-block: .75rem;
+  cursor: pointer;
+}
+
+.expense-cost__parts,
+.expense-cost__sources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.expense-cost__part + .expense-cost__part,
+.expense-cost__sources > li + li {
+  margin-top: .5rem;
+}
+
+.expense-cost__issues {
+  margin: .375rem 0;
+  padding-inline-start: 1.25rem;
+}
+
+.expense-cost-form {
+  inline-size: 100%;
+  padding-block: .375rem;
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.expense-cost-form p {
+  margin: .375rem 0;
+}

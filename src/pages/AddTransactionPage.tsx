@@ -3,6 +3,7 @@ import { AppContent } from '@/components/layout/AppContent'
 import { useState, useEffect, useRef } from 'react'
 import { useHistory, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import {
   IonPage, IonSpinner, IonButton, IonLabel, IonSelectOption, IonItem, IonInput,
   IonText, IonNote, IonIcon,
@@ -21,6 +22,7 @@ import { useAuthStore } from '@/store/authStore'
 import { parseDecimal, filterDecimalInput, isValidDecimal } from '@/lib/decimal'
 import { localDateISO } from '@/lib/date'
 import { needsDefaultCurrencyAmount } from '@/lib/transactionAmounts'
+import { ExpenseCostFields } from './ExpenseCostFields'
 import {
   finishTransactionCreation,
   transactionCreationDefaults,
@@ -42,7 +44,8 @@ export function AddTransactionPage() {
   const searchParams = new URLSearchParams(location.search)
   const creationDefaults = transactionCreationDefaults(searchParams)
   const qc = useQueryClient()
-  const userDefaultCurrency = useAuthStore((s) => s.user?.defaultCurrency ?? 'USD')
+  const user = useAuthStore((s) => s.user)
+  const userDefaultCurrency = user?.defaultCurrency ?? 'USD'
 
   const [type, setType] = useState<TransactionType>(creationDefaults.type ?? 'expense')
   const [accountId, setAccountId] = useState(creationDefaults.accountId ?? '')
@@ -57,6 +60,7 @@ export function AddTransactionPage() {
 
   const [amount, setAmount] = useState('')
   const [defaultCurrencyAmountStr, setDefaultCurrencyAmountStr] = useState('')
+  const [manualExpenseAmount, setManualExpenseAmount] = useState('')
   const [toAmountStr, setToAmountStr] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [description, setDescription] = useState('')
@@ -135,6 +139,8 @@ export function AddTransactionPage() {
     accountCurrency,
     userDefaultCurrency,
   )
+  const showExpenseCost = type === 'expense' && needsDefaultCurrency
+  const showIncomeConversion = type === 'income' && needsDefaultCurrency
 
   useEffect(() => {
     if (!isCrossCurrencyTransfer) {
@@ -153,7 +159,7 @@ export function AddTransactionPage() {
   }, [amount, accountCurrency, toAccountCurrency, isCrossCurrencyTransfer, currencies])
 
   useEffect(() => {
-    if (!needsDefaultCurrency) {
+    if (!showIncomeConversion) {
       setDefaultCurrencyAmountStr('')
       return
     }
@@ -167,17 +173,21 @@ export function AddTransactionPage() {
     if (acctRate <= 0 || defRate <= 0) return
     const converted = roundCents(total * defRate / acctRate)
     setDefaultCurrencyAmountStr(String(converted))
-  }, [amount, accountCurrency, toAccountCurrency, userDefaultCurrency, currencies, needsDefaultCurrency])
+  }, [amount, accountCurrency, userDefaultCurrency, currencies, showIncomeConversion])
 
   const sharesSum = Object.values(shareAmounts).reduce((s, v) => s + parseDecimal(v), 0)
   const totalAmount = parseDecimal(amount)
   const amountValid = isValidDecimal(amount) && totalAmount > 0
   const sharesValid = !isShared || members.length <= 1 || Math.abs(sharesSum - totalAmount) <= 0.01
+  const invalidManualAmount = showExpenseCost && !!manualExpenseAmount && !(parseDecimal(manualExpenseAmount) > 0)
+  const invalidTransfer = type === 'transfer' && (!toAccount || (isCrossCurrencyTransfer && !(isValidDecimal(toAmountStr) && parseDecimal(toAmountStr) > 0)))
+  const cannotSubmit = !amountValid || !sharesValid || !selectedAccount || !date || invalidManualAmount || invalidTransfer
 
   const createMutation = useMutation({
     mutationFn: transactionsApi.create,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['transactions'] })
+      qc.invalidateQueries({ queryKey: ['expense-cost-preview'] })
       qc.invalidateQueries({ queryKey: ['accounts'] })
       qc.invalidateQueries({ queryKey: ['analytics'] })
       qc.invalidateQueries({ queryKey: ['tags'] })
@@ -186,7 +196,7 @@ export function AddTransactionPage() {
   })
 
   function handleSubmit() {
-    if (!amountValid || !sharesValid || !selectedAccount || (type === 'transfer' && (!toAccount || (isCrossCurrencyTransfer && !(isValidDecimal(toAmountStr) && parseDecimal(toAmountStr) > 0))))) return
+    if (cannotSubmit) return
 
     const pendingTrimmed = pendingTagRef.current.trim().toLowerCase()
     const allTags = pendingTrimmed && !tags.includes(pendingTrimmed)
@@ -194,7 +204,7 @@ export function AddTransactionPage() {
       : tags
 
     const txCurrency = selectedAccount?.currency ?? userDefaultCurrency
-    const dcaValue = parseDecimal(defaultCurrencyAmountStr)
+    const dcaValue = parseDecimal(showExpenseCost ? manualExpenseAmount : defaultCurrencyAmountStr)
     const dto: CreateTransactionDto = {
       accountId,
       type,
@@ -239,7 +249,7 @@ export function AddTransactionPage() {
         </div>
       )
     }
-    if (!needsDefaultCurrency) return null
+    if (!showIncomeConversion) return null
     const acctRate = currencies.find((c) => c.code === selectedAccount.currency)?.rateToUsd ?? 0
     const defRate = currencies.find((c) => c.code === userDefaultCurrency)?.rateToUsd ?? 0
     if (acctRate <= 0 || defRate <= 0) return null
@@ -262,7 +272,7 @@ export function AddTransactionPage() {
         onCancel={() => finishTransactionCreation(history, location.state)}
         onSubmit={handleSubmit}
         pending={createMutation.isPending}
-        disabled={!amountValid || !sharesValid || !selectedAccount || (type === 'transfer' && (!toAccount || (isCrossCurrencyTransfer && !(isValidDecimal(toAmountStr) && parseDecimal(toAmountStr) > 0))))}
+        disabled={cannotSubmit}
       />
 
       <AppContent className="transaction-form-content">
@@ -270,7 +280,10 @@ export function AddTransactionPage() {
           <EntityFormSection title="Основное">
             <IonItem>
               <EntityFormSelect label="Тип" value={type}
-                onIonChange={(event) => setType(event.detail.value as TransactionType)}>
+                onIonChange={(event) => {
+                  setManualExpenseAmount('')
+                  setType(event.detail.value as TransactionType)
+                }}>
                 {TYPE_OPTIONS.map((option) => (
                   <IonSelectOption key={option.value} value={option.value}>{option.label}</IonSelectOption>
                 ))}
@@ -289,6 +302,7 @@ export function AddTransactionPage() {
               accounts={sourceAccounts}
               value={accountId}
               onChange={(id) => {
+                setManualExpenseAmount('')
                 setAccountId(id)
                 if (!transferDestinationAccounts(accounts, externalAccounts, id).some((a) => a.id === toAccountId)) setToAccountId('')
               }}
@@ -353,7 +367,14 @@ export function AddTransactionPage() {
             )}
 
             {/* Default currency amount */}
-            {needsDefaultCurrency && (
+            {showExpenseCost && <ExpenseCostFields
+              input={{ accountId, date, amount: amountValid ? totalAmount : 0 }}
+              userId={user?.id}
+              baseCurrency={userDefaultCurrency}
+              manualAmount={manualExpenseAmount}
+              onManualAmountChange={setManualExpenseAmount}
+            />}
+            {showIncomeConversion && (
               <>
                 <IonItem>
                   <IonInput
@@ -493,7 +514,11 @@ export function AddTransactionPage() {
             </EntityFormSection>
           )}
 
-          <EntityFormError>{createMutation.error ? 'Ошибка. Проверьте данные и попробуйте ещё раз.' : null}</EntityFormError>
+          <EntityFormError>{createMutation.error && (
+            isAxiosError(createMutation.error) && createMutation.error.response?.status === 409
+              ? 'История операций обновляется. Повторите сохранение.'
+              : 'Ошибка. Проверьте данные и попробуйте ещё раз.'
+          )}</EntityFormError>
         </div>
       </AppContent>
     </IonPage>
