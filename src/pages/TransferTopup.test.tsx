@@ -102,6 +102,10 @@ describe('transfer selectors without username search', () => {
     input('Сумма (USD)', '100.1234')
     if (destination === 'shared') {
       expect(controls.header!.disabled).toBe(true)
+      input('Сумма на счёт (EUR)', '0')
+      expect(controls.header!.disabled).toBe(true)
+      input('Сумма на счёт (EUR)', '0,5')
+      expect(controls.header!.disabled).toBe(false)
       input('Сумма на счёт (EUR)', '80.4321')
     }
     const markup = render()

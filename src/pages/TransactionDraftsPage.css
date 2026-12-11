@@ -103,15 +103,9 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 }
 
-.transaction-drafts__statement,
-.transaction-drafts__part,
-.transaction-drafts__sources > li {
+.transaction-drafts__statement {
   display: grid;
   gap: .25rem;
-}
-
-.transaction-drafts__statement,
-.transaction-drafts__part {
   padding: .75rem;
   border: 1px solid var(--ion-color-step-200, var(--ion-border-color));
   border-radius: .5rem;
@@ -122,18 +116,6 @@
   min-height: 2.75rem;
   padding-block: .75rem;
   cursor: pointer;
-}
-
-.transaction-drafts__parts,
-.transaction-drafts__sources {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.transaction-drafts__part + .transaction-drafts__part,
-.transaction-drafts__sources > li + li {
-  margin-top: .5rem;
 }
 
 .transaction-drafts__notes {
