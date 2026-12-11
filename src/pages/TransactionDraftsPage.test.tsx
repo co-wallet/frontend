@@ -439,8 +439,10 @@ describe('Draft diagnostics and results', () => {
     expect(render(statement('excluded', ['excluded_by_user'], 7))).toContain('Вернуть')
     fixture.actions.get('Вернуть')?.()
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 7, { excluded: false })
-    expect(render(statement('already_accounted', [], 8))).not.toContain('Исправить')
-    expect(render(statement('excluded', ['repeated_input'], 9))).not.toContain('Вернуть')
+    expect(render(statement('already_accounted', ['exact_duplicate'], 8))).toContain('Восстановить')
+    fixture.actions.get('Восстановить')?.()
+    expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 8, { excluded: false })
+    expect(render(statement('applied', [], 9))).not.toContain('Исправить')
   })
 
   it('totals actual bank writes by currency, including both sides of an applied transfer', () => {

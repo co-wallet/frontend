@@ -11,6 +11,7 @@ const fixture = vi.hoisted(() => ({
   submit: undefined as ((row: BankDraftRowEdit) => void) | undefined,
   dismiss: undefined as (() => void) | undefined,
   cancel: undefined as (() => void) | undefined,
+  buttons: new Map<string, () => void>(),
   save: vi.fn(),
 }))
 
@@ -25,6 +26,7 @@ vi.mock('react', async importOriginal => {
 vi.mock('@ionic/react', () => ({
   IonButton: ({ children, onClick }: { children: ReactNode; onClick: () => void }) => {
     if (children === 'Исправить') fixture.open = onClick
+    if (typeof children === 'string') fixture.buttons.set(children, onClick)
     return <button>{children}</button>
   },
 }))
@@ -57,6 +59,7 @@ beforeEach(() => {
   fixture.submit = undefined
   fixture.dismiss = undefined
   fixture.cancel = undefined
+  fixture.buttons.clear()
   fixture.save.mockReset().mockResolvedValue(undefined)
 })
 
@@ -98,8 +101,22 @@ it('limits editing to eligible rows and allows rejected proposals to be restored
   expect(render({ proposal: { ...proposal, status: 'pending', after: null } })).not.toContain('Исправить')
   const rejected = render({ proposal: { ...proposal, status: 'excluded' } })
   expect(rejected).not.toContain('Исправить')
+  expect(rejected).not.toContain('Исключить')
   expect(rejected).toContain('Вернуть')
   expect(render({ proposal: undefined, bankEditable: false,
     row: { position: 2, status: 'needs_clarification', reasons: [], matches: [] },
   })).not.toContain('Исправить')
+})
+
+it.each([
+  { status: 'already_accounted' as const, reasons: ['exact_duplicate'] },
+  { status: 'possible_duplicate' as const, reasons: ['review_possible_duplicate'] },
+  { status: 'needs_clarification' as const, reasons: ['legacy_exclusion_needs_decision'] },
+])('lets the reviewer restore or explicitly skip a $status row', ({ status, reasons }) => {
+  expect(render({ bankEditable: true, proposal: undefined, row: { position: 3, status, reasons, matches: [] } }))
+    .toContain('Восстановить')
+  fixture.buttons.get('Восстановить')?.()
+  fixture.buttons.get('Исключить')?.()
+  expect(fixture.save).toHaveBeenNthCalledWith(1, { position: 3, change: { excluded: false } })
+  expect(fixture.save).toHaveBeenNthCalledWith(2, { position: 3, change: { excluded: true } })
 })
