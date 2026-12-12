@@ -16,7 +16,7 @@ import { filterDecimalInput, isValidDecimal, parseDecimal } from '@/lib/decimal'
 import { needsDefaultCurrencyAmount } from '@/lib/transactionAmounts'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
-import type { BankDraftRow } from './BankDraftReview'
+import { bankDraftAccountQueryKey, type BankDraftRow } from './BankDraftReview'
 import {
   bankDraftFieldErrors, bankDraftPayload, bankDraftShares, defaultShareAmounts, initialBankDraftForm,
   type BankDraftForm, type UpdateField,
@@ -102,11 +102,10 @@ function SharesFields({ members, values, invalid, currency, update }: {
   </IonList>
 }
 
-const accountQueryKey = (userId: string) => ['accounts', userId, 'draft-edit']
 type LoadedBankDraft = ReturnType<typeof useBankDraftData>
 
 function useBankDraftData(values: BankDraftForm, userId: string) {
-  const accountQuery = useQuery({ queryKey: accountQueryKey(userId), queryFn: () => accountsApi.list() })
+  const accountQuery = useQuery({ queryKey: bankDraftAccountQueryKey(userId), queryFn: () => accountsApi.list() })
   const accounts = accountQuery.data ?? []
   const source = accounts.find(account => account.id === values.accountId)
   const destination = values.type === 'transfer'

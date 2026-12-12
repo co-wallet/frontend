@@ -1,9 +1,10 @@
 import type { TransactionDraft, TransactionDraftProposal } from '@/api/transactionDrafts'
 import type { Transaction, TransactionType } from '@/api/transactions'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
-import { draftMoney } from './draftMoney'
+import { draftMoneyFromUnits, draftMoneyUnits } from './draftMoney'
 
 export const bankDraftSource = 'bank_import'
+export const bankDraftAccountQueryKey = (userId: string) => ['accounts', userId, 'draft-edit']
 const legacyExclusionReason = 'legacy_exclusion_needs_decision'
 
 type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded' | 'applied' | 'skipped'
@@ -40,16 +41,7 @@ export interface BankDraftRow {
 
 type GroupType = TransactionType | 'transfer_credit'
 interface BankGroup { currency: string; type: GroupType }
-interface BankCount { count: number; amount: string }
-interface BankTotals extends BankGroup { recognized: BankCount; alreadyAccounted: BankCount; excluded: BankCount; selected: BankCount }
-interface BankReconciliation extends Partial<BankGroup> {
-  screenshotId?: string
-  status: string
-  bankAmount?: string
-  recognizedAmount?: string
-  difference?: string
-}
-export interface BankReport { schemaVersion: number; rows: BankDraftRow[]; totals: BankTotals[]; reconciliation: BankReconciliation[] }
+export interface BankReport { schemaVersion: number; rows: BankDraftRow[] }
 
 const statusTitles: Record<BankRowStatus, string> = {
   selected: 'Новая операция', needs_clarification: 'Нужно уточнить', possible_duplicate: 'Возможный дубль',
@@ -76,14 +68,9 @@ const reasonTitles: Record<string, string> = {
 }
 
 const matchTitles: Record<string, string> = { transaction: 'Сохранённая операция', draft: 'Строка другого черновика' }
-const reconciliationTitles: Record<string, string> = {
-  matched: 'Суммы совпали', mismatch: 'Есть расхождение', unavailable: 'Нет контрольной суммы банка', incomplete: 'Данных для полной сверки недостаточно',
-}
-
 export function bankReport(draft: TransactionDraft) {
   const report = draft.diagnostics as BankReport | undefined
-  return draft.source === bankDraftSource && report?.schemaVersion === 1 &&
-    Array.isArray(report.rows) && Array.isArray(report.totals) && Array.isArray(report.reconciliation) ? report : undefined
+  return draft.source === bankDraftSource && report?.schemaVersion === 1 && Array.isArray(report.rows) ? report : undefined
 }
 
 export function bankRowProposal(row: BankDraftRow, proposals: TransactionDraftProposal[]) {
@@ -106,14 +93,22 @@ export function bankRowFacts(row?: BankDraftRow, tx?: Transaction | null): Parti
   return { ...(tx && transactionFacts(tx)), ...row }
 }
 
+export function bankDraftEntries(rows: BankDraftRow[], proposals: TransactionDraftProposal[]) {
+  return rows.map(row => {
+    const proposal = bankRowProposal(row, proposals)
+    return { row, facts: bankRowFacts(row, proposal?.after), proposal }
+  })
+}
+
+export type BankDraftEntry = ReturnType<typeof bankDraftEntries>[number]
+
 const initiallySelected = new Set<BankRowStatus>(['selected', 'needs_clarification', 'possible_duplicate'])
 
 export function bankRowSelected(row: BankDraftRow) {
   return row.selected ?? initiallySelected.has(row.status)
 }
 
-function groupTitle({ currency, type }: Partial<BankGroup>) {
-  if (!type) return 'Выписка'
+function groupTitle({ currency, type }: BankGroup) {
   return `${currency} · ${type === 'transfer_credit' ? 'Зачисление перевода' : TRANSACTION_TYPE_LABELS[type]}`
 }
 
@@ -134,41 +129,12 @@ export function bankRowReasons(row: BankDraftRow) {
   ]
 }
 
-function BankReconciliationItem({ row }: { row: BankReconciliation }) {
-  return <div className="transaction-drafts__statement">
-    <strong>{groupTitle(row)}{row.screenshotId && ` · ${row.screenshotId}`}</strong>
-    <span>{reconciliationTitles[row.status] ?? 'Проверьте сверку'}</span>
-    {row.currency && row.bankAmount != null && <span>По банку {draftMoney(row.bankAmount, row.currency)}</span>}
-    {row.currency && row.recognizedAmount != null && <span>Распознано для сверки {draftMoney(row.recognizedAmount, row.currency)}</span>}
-    {row.currency && row.difference != null && <span>Разница {draftMoney(row.difference, row.currency)}</span>}
-  </div>
-}
-
-export function BankDraftSummary({ report }: { report: BankReport }) {
-  return <section className="transaction-drafts__section">
-    <h2>Сверка с выпиской</h2>
-    <div className="transaction-drafts__statements">
-      {report.reconciliation.map(row => <BankReconciliationItem key={`${row.currency}-${row.type}-${row.screenshotId}`} row={row} />)}
-    </div>
-    {!!report.totals.length && <details>
-      <summary>Итоги выписки по валютам</summary>
-      {report.totals.map(row => <div key={`${row.currency}-${row.type}`} className="transaction-drafts__statement">
-        <strong>{groupTitle(row)}</strong>
-        <span>Распознано {draftMoney(row.recognized.amount, row.currency)} · Строк {row.recognized.count}</span>
-        <span>Уже учтено {draftMoney(row.alreadyAccounted.amount, row.currency)}</span>
-        <span>Исключено {draftMoney(row.excluded.amount, row.currency)}</span>
-        <span>Подготовлено к импорту {draftMoney(row.selected.amount, row.currency)}</span>
-      </div>)}
-    </details>}
-  </section>
-}
-
 interface BankSelectionTotal extends BankGroup { units: bigint; count: number }
 
 function accumulate(groups: Map<string, BankSelectionTotal>, currency: string, type: GroupType, amount: number) {
   const key = `${currency}-${type}`
   const group = groups.get(key) ?? { currency, type, units: 0n, count: 0 }
-  group.units += BigInt(amount.toFixed(4).replace('.', ''))
+  group.units += draftMoneyUnits(amount)
   group.count++
   groups.set(key, group)
 }
@@ -188,10 +154,6 @@ function addTransferCredit(groups: Map<string, BankSelectionTotal>, tx: NonNulla
   accumulate(groups, tx.toCurrency || tx.currency, 'transfer_credit', tx.toAmount ?? tx.amount)
 }
 
-function fromUnits(units: bigint) {
-  return `${units / 10_000n}.${String(units % 10_000n).padStart(4, '0')}`
-}
-
 export function BankDraftSelection({ proposals, applied }: { proposals: TransactionDraftProposal[]; applied: boolean }) {
   const totals = bankSelectionTotals(proposals)
   if (!totals.length) return null
@@ -200,7 +162,7 @@ export function BankDraftSelection({ proposals, applied }: { proposals: Transact
     <dl className="transaction-drafts__totals">
       {totals.map(group => <div key={`${group.currency}-${group.type}`}>
         <dt>{groupTitle(group)} · Операций {group.count}</dt>
-        <dd>{draftMoney(fromUnits(group.units), group.currency)}</dd>
+        <dd>{draftMoneyFromUnits(group.units, group.currency)}</dd>
       </div>)}
     </dl>
   </section>

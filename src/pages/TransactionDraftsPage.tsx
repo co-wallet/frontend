@@ -11,7 +11,8 @@ import { AppContent } from '@/components/layout/AppContent'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
-import { BankDraftSelection, BankDraftSummary, bankDraftSource, bankReport } from './transactionDrafts/BankDraftReview'
+import { BankDraftAccountPicker, BankDraftAccountSummary, useBankDraftScope } from './transactionDrafts/BankDraftAccountSummary'
+import { BankDraftSelection, bankDraftEntries, bankDraftSource, bankReport, type BankReport } from './transactionDrafts/BankDraftReview'
 import { BankDraftRows } from './transactionDrafts/BankDraftRows'
 import { ExpenseCostProposal, ExpenseCostSummary, expenseCostSource } from './transactionDrafts/ExpenseCostReview'
 import { DraftRowActions } from './transactionDrafts/DraftRowActions'
@@ -141,41 +142,58 @@ type ReviewSectionProps = Pick<DraftReviewProps, 'draft' | 'userId'> & { review:
 export function DraftReview({ draft, userId, openLatest, onBankClosed }: DraftReviewProps) {
   const review = useDraftReview(draft, userId, openLatest, onBankClosed)
   const report = bankReport(draft)
-  const open = draft.status === 'draft'
-  if (report) return <div className="transaction-drafts__review bank-draft">
-    {open || draft.status === 'rejected' ? <details className="bank-draft__disclosure">
-      <summary>{open ? 'Сверка, итоги и остатки' : 'Сверка с выпиской'}</summary>
-      <div className="bank-draft__overview">
-        <BankDraftSummary report={report} />
-        {open && <DraftOverview draft={draft} chosen={review.chosen} />}
-        {open && <section className="transaction-drafts__section">
-          <h2>Остаток после применения</h2>
-          <DraftBalancePreview review={review} />
-        </section>}
-      </div>
-    </details> : <DraftOverview draft={draft} chosen={review.chosen} />}
-    {draft.status === 'rejected' && <p role="status">Пакет отклонён{draft.rejectedAt && ` · ${DATE.format(new Date(draft.rejectedAt))}`}</p>}
-    {open && <div className="bank-draft__toolbar">
-      <div role="status">
-        <strong>Выбрано {review.selectedCount} из {report.rows.length}</strong>
-        {review.bankIncomplete && <p>Завершите проверку выбранных операций или снимите с них выбор.</p>}
-      </div>
-      <ConfirmationAction review={review} />
-    </div>}
-    {open && (review.balances.isError || review.confirm.isError) && <ConfirmationProblem review={review} />}
-    {open && <ReviewProblems draft={draft} review={review} />}
-    <BankDraftRows rows={report.rows} draft={draft} review={review} userId={userId} conflictTitles={conflictTitles} />
-    {open && <>
-      {review.reject.isError && <DraftRetry message="Не удалось отклонить черновик. Загрузите актуальную версию" retry={review.refresh} />}
-      <IonButton color="danger" fill="clear" disabled={review.busy} onClick={review.requestRejection}>Отклонить черновик</IonButton>
-    </>}
-  </div>
+  if (report) return <BankDraftPackage draft={draft} report={report} review={review} userId={userId} />
   return <div className="transaction-drafts__review">
     <DraftOverview draft={draft} chosen={review.chosen} />
     <ReviewRows draft={draft} userId={userId} review={review} />
     <ReviewProblems draft={draft} review={review} />
     {draft.status === 'draft' && <DraftConfirmation review={review} />}
   </div>
+}
+
+function BankDraftPackage({ draft, review, userId, report }: ReviewSectionProps & { report: BankReport }) {
+  const open = draft.status === 'draft'
+  const entries = bankDraftEntries(report.rows, draft.proposals)
+  const { accounts, multiple, account, accountEntries, visibleEntries, setScope } = useBankDraftScope(entries, open)
+
+  return <div className="transaction-drafts__review bank-draft">
+    {multiple && <BankDraftAccountPicker accounts={accounts} account={account} onChange={setScope} />}
+    {account && <BankDraftAccountSummary account={account} entries={accountEntries} userId={userId}
+      balances={review.balances.isSuccess ? review.balances.data : []} />}
+    {open ? <BankDraftControls draft={draft} review={review} rowCount={entries.length} multiple={multiple} />
+      : <CompletedBankDraft draft={draft} chosen={review.chosen} />}
+    <BankDraftRows entries={visibleEntries} accountId={account?.id}
+      draft={draft} review={review} userId={userId} conflictTitles={conflictTitles} />
+    {open && <BankDraftRejection review={review} />}
+  </div>
+}
+
+function BankDraftControls({ draft, review, rowCount, multiple }: Omit<ReviewSectionProps, 'userId'> & {
+  rowCount: number; multiple: boolean;
+}) {
+  return <>
+    <div className="bank-draft__toolbar">
+      <div role="status">
+        <strong>Выбрано {review.selectedCount} из {rowCount}{multiple && ' · весь пакет'}</strong>
+        {review.bankIncomplete && <p>Завершите проверку выбранных операций или снимите с них выбор.</p>}
+      </div>
+      <ConfirmationAction review={review} />
+    </div>
+    {(review.balances.isError || review.confirm.isError) && <ConfirmationProblem review={review} />}
+    <ReviewProblems draft={draft} review={review} />
+  </>
+}
+
+function BankDraftRejection({ review }: { review: ReviewControls }) {
+  return <>
+    {review.reject.isError && <DraftRetry message="Не удалось отклонить черновик. Загрузите актуальную версию" retry={review.refresh} />}
+    <IonButton color="danger" fill="clear" disabled={review.busy} onClick={review.requestRejection}>Отклонить черновик</IonButton>
+  </>
+}
+
+function CompletedBankDraft({ draft, chosen }: { draft: TransactionDraft; chosen: TransactionDraftProposal[] }) {
+  if (draft.status === 'rejected') return <p role="status">Пакет отклонён{draft.rejectedAt && ` · ${DATE.format(new Date(draft.rejectedAt))}`}</p>
+  return <DraftOverview draft={draft} chosen={chosen} />
 }
 
 function DraftOverview({ draft, chosen }: { draft: TransactionDraft; chosen: TransactionDraftProposal[] }) {
@@ -241,7 +259,6 @@ function ReviewProblems({ draft, review }: Pick<ReviewSectionProps, 'draft' | 'r
 
 function DraftBalancePreview({ review }: { review: ReviewControls }) {
   if (!review.selectedCount) return <p>Выберите операции для расчёта остатка.</p>
-  if (review.bankIncomplete) return <p>Остаток будет рассчитан после уточнения выбранных операций.</p>
   if (review.balances.isFetching) return <p role="status">Рассчитываем остаток…</p>
   if (review.balances.isSuccess) {
     return review.balances.data.length

@@ -72,6 +72,28 @@
   margin: 0;
 }
 
+.summary-strip--values {
+  margin: 0;
+}
+
+.summary-strip--values .summary-strip__item {
+  display: grid;
+  align-content: center;
+  gap: .25rem;
+  padding-block: .5rem;
+  cursor: default;
+}
+
+.summary-strip--values dt {
+  font-size: .75rem;
+}
+
+.summary-strip--values dd {
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 420px) {
   .summary-strip__item {
     padding-inline: 8px;

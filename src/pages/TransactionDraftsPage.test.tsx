@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { BankDraftRowEdit, TransactionDraft, TransactionDraftSelection, TransactionDraftSummary } from '@/api/transactionDrafts'
+import type { BankDraftRowEdit, TransactionDraft, TransactionDraftBalance, TransactionDraftSelection, TransactionDraftSummary } from '@/api/transactionDrafts'
 import type { Transaction } from '@/api/transactions'
 import { DraftReview, ProjectedBalances, TransactionDraftPage, TransactionDraftsPage } from './TransactionDraftsPage'
 
@@ -9,6 +9,9 @@ const fixture = vi.hoisted(() => ({
   omitted: new Set<string>(),
   queryError: null as unknown,
   queryEnabled: false,
+  projectedBalances: undefined as TransactionDraftBalance[] | undefined,
+  currentAccounts: undefined as { id: string; balance: { totalNative: number } }[] | undefined,
+  changeAccount: undefined as ((event: { detail: { value: string } }) => void) | undefined,
   selection: { version: 0, proposalIds: [] } as TransactionDraftSelection,
   toggle: undefined as ((event: { detail: { checked: boolean }; target: { checked: boolean } }) => void) | undefined,
   checkboxes: new Map<string, (event: { detail: { checked: boolean }; target: { checked: boolean } }) => void>(),
@@ -57,6 +60,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: fixture.invalidate, setQueryData: fixture.value }),
   useQuery: ({ queryKey, enabled }: { queryKey: unknown[]; enabled: boolean }) => {
     if (queryKey[0] === 'categories') return { data: [{ id: 'food', name: 'Продукты', type: 'expense' }] }
+    if (queryKey[0] === 'accounts') return { data: fixture.currentAccounts }
     if (queryKey[2] === 'list' || queryKey.length === 4) {
       const data = queryKey[2] === 'list' ? fixture.history : fixture.package
       return { data, isPending: !data && !fixture.loadError, isError: !!fixture.loadError, error: fixture.loadError }
@@ -65,7 +69,7 @@ vi.mock('@tanstack/react-query', () => ({
     fixture.queryEnabled = enabled
     const projected = fixture.selection.proposalIds?.includes('refund') ? '9000' : '8800'
     return {
-      data: [{ accountId: 'a', currency: 'RUB', accountName: 'Карта', projected }],
+      data: fixture.projectedBalances ?? [{ accountId: 'a', currency: 'RUB', accountName: 'Карта', projected }],
       isSuccess: enabled && !fixture.queryError, isError: !!fixture.queryError, error: fixture.queryError,
     }
   },
@@ -106,6 +110,13 @@ vi.mock('@ionic/react', () => ({
     return routerLink ? <a href={routerLink}>{children}</a> : <div>{children}</div>
   },
   IonNote: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  IonSelect: ({ children, label, value, onIonChange }: {
+    children: ReactNode; label: string; value: string; onIonChange: NonNullable<typeof fixture.changeAccount>;
+  }) => {
+    fixture.changeAccount = onIonChange
+    return <select aria-label={label} value={value} onChange={() => {}}>{children}</select>
+  },
+  IonSelectOption: ({ children, value }: { children: ReactNode; value: string }) => <option value={value}>{children}</option>,
   IonIcon: () => null,
   IonModal: ({ children, isOpen }: { children: ReactNode; isOpen: boolean }) => <div role="dialog" data-open={isOpen}>{children}</div>,
   IonHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
@@ -157,6 +168,9 @@ const readable = (html: string) => html.replace(/[\u00a0\u202f]/g, ' ')
 beforeEach(() => {
   fixture.omitted = new Set()
   fixture.queryError = null
+  fixture.projectedBalances = undefined
+  fixture.currentAccounts = undefined
+  fixture.changeAccount = undefined
   fixture.toggle = undefined
   fixture.checkboxes.clear()
   fixture.selectAll = undefined
@@ -567,7 +581,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('Комиссия со счёта пополнения · Сумма неизвестна')
   })
 
-  it('shows a possible duplicate and statement reconciliation even with no selectable proposal', () => {
+  it('shows a possible duplicate even with no prepared proposal and omits the detailed reconciliation', () => {
     const html = readable(render({ ...draft, proposals: [], diagnostics: {
       schemaVersion: 1, newRows: 0, disputedRows: 1,
       rows: [{ position: 1, description: 'Кофе', currency: 'RUB', signedAmount: -310, type: 'expense',
@@ -578,16 +592,125 @@ describe('Draft diagnostics and results', () => {
     } }))
     expect(html).toContain('Кофе')
     expect(html).toContain('Возможный дубль')
-    expect(html).toContain('Сверка с выпиской')
-    expect(html).toContain('Есть расхождение')
-    expect(html).toContain('По банку 300 RUB')
-    expect(html).toContain('Распознано для сверки 310 RUB')
-    expect(html).toContain('Разница 10 RUB')
-    expect(html).toContain('Итоги выписки по валютам')
-    expect(html).toContain('RUB · Расход · Декабрь')
-    expect(html).toContain('Нет контрольной суммы банка')
+    expect(html).not.toContain('Сверка с выпиской')
+    expect(html).not.toContain('Итоги выписки по валютам')
     expect(html).not.toContain('Выбрать все')
     expect(fixture.queryEnabled).toBe(true)
+  })
+
+  it('shows a compact summary for the selected amounts and the projected balance of one account', () => {
+    const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: {
+      schemaVersion: 1, totals: [], reconciliation: [], rows: [
+        { position: 1, status: 'selected', selected: true, description: 'Покупка', type: 'expense', signedAmount: -110.0123,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', reasons: [], matches: [] },
+        { position: 2, status: 'selected', selected: true, description: 'Возврат', type: 'income', signedAmount: 20,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', reasons: [], matches: [] },
+        { position: 3, status: 'excluded', selected: false, description: 'Исключённая покупка', type: 'expense', signedAmount: -300,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', reasons: [], matches: [] },
+      ],
+    } }
+    fixture.projectedBalances = [{ accountId: 'a', accountName: 'Карта', currency: 'RUB', projected: '-90.0123' }]
+    const html = readable(render(statement))
+    expect(html).toMatch(/После импорта<\/dt><dd[^>]*>−90,0123 RUB<\/dd>/)
+    expect(html).toMatch(/Расходы<\/dt><dd[^>]*>110,0123 RUB<\/dd>/)
+    expect(html).toMatch(/Доходы<\/dt><dd[^>]*>20 RUB<\/dd>/)
+    expect(html).not.toContain('<select')
+    expect(html).not.toContain('Сверка, итоги и остатки')
+    expect(html.indexOf('После импорта')).toBeLessThan(html.indexOf('Выбрать операцию: Покупка'))
+
+    const report = statement.diagnostics as { rows: { selected: boolean }[] }
+    const unselected = { ...statement, version: 3, diagnostics: { ...report, rows: report.rows.map(row => ({ ...row, selected: false })) } }
+    expect(readable(render(unselected))).toMatch(/После импорта<\/dt><dd[^>]*>—<\/dd>/)
+    fixture.currentAccounts = [{ id: 'a', balance: { totalNative: 1000 } }]
+    expect(readable(render(unselected))).toMatch(/После импорта<\/dt><dd[^>]*>1 000 RUB<\/dd>/)
+  })
+
+  it.each([
+    [{ type: 'expense', signedAmount: undefined, reasons: ['invalid_amount'] }, '20 RUB'],
+    [{ type: 'expense', signedAmount: -20, currency: 'AMD', reasons: ['account_currency_mismatch'] }, '20 RUB'],
+    [{ type: 'expense', signedAmount: 20, reasons: ['sign_mismatch'] }, '20 RUB'],
+    [{ type: undefined, signedAmount: -20, reasons: ['invalid_type'] }, '—'],
+  ])('keeps unverified amounts out of the summary for an incomplete row %#', (incomplete, income) => {
+    const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: {
+      schemaVersion: 1, rows: [
+        { position: 1, status: 'needs_clarification', selected: true, description: 'Неполная строка',
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', matches: [], ...incomplete },
+        { position: 2, status: 'selected', selected: true, description: 'Поступление', type: 'income', signedAmount: 20,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', reasons: [], matches: [] },
+      ],
+    } }
+    fixture.currentAccounts = [{ id: 'a', balance: { totalNative: 1000 } }]
+    const html = readable(render(statement))
+    expect(html).toMatch(/После импорта<\/dt><dd[^>]*>—<\/dd>/)
+    expect(html).toMatch(/Расходы<\/dt><dd[^>]*>—<\/dd>/)
+    expect(html).toMatch(new RegExp(`Доходы</dt><dd[^>]*>${income}</dd>`))
+    expect(fixture.queryEnabled).toBe(false)
+  })
+
+  it('switches accounts and shows both sides of a transfer without changing package selection', () => {
+    fixture.trackRow = true
+    fixture.projectedBalances = [
+      { accountId: 'a', accountName: 'Карта', currency: 'RUB', projected: '880' },
+      { accountId: 'b', accountName: 'Валютный счёт', currency: 'AMD', projected: '1550' },
+      { accountId: 'c', accountName: 'Наличные', currency: 'RUB', projected: '250' },
+    ]
+    const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: {
+      schemaVersion: 1, totals: [], reconciliation: [], rows: [
+        { position: 1, status: 'selected', selected: true, description: 'Покупка', type: 'expense', signedAmount: -45,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', reasons: [], matches: [] },
+        { position: 2, status: 'selected', selected: true, description: 'Поступление', type: 'income', signedAmount: 200,
+          accountId: 'b', accountName: 'Валютный счёт', currency: 'AMD', reasons: [], matches: [] },
+        { position: 3, status: 'selected', selected: true, description: 'Обмен', type: 'transfer', signedAmount: -75,
+          accountId: 'a', accountName: 'Карта', currency: 'RUB', toAccountId: 'b', toAccountName: 'Валютный счёт',
+          toCurrency: 'AMD', toAmount: 350, reasons: [], matches: [] },
+        { position: 4, status: 'selected', selected: true, description: 'Оплата наличными', type: 'expense', signedAmount: -50,
+          accountId: 'c', accountName: 'Наличные', currency: 'RUB', reasons: [], matches: [] },
+      ],
+    } }
+    const first = readable(render(statement))
+    expect(first).toContain('880 RUB')
+    expect(first).toContain('Выбрать операцию: Покупка')
+    expect(first).not.toContain('Выбрать операцию: Поступление')
+    expect(first).toMatch(/Расходы<\/dt><dd[^>]*>45 RUB<\/dd>/)
+    expect(first).toMatch(/Доходы<\/dt><dd[^>]*>0 RUB<\/dd>/)
+    fixture.changeAccount?.({ detail: { value: 'b' } })
+    const second = readable(render(statement))
+    expect(second).toContain('1 550 AMD')
+    expect(second).not.toContain('Выбрать операцию: Покупка')
+    expect(second).toContain('Выбрать операцию: Поступление')
+    expect(second).toContain('+350 AMD')
+    expect(second).toMatch(/Доходы<\/dt><dd[^>]*>200 AMD<\/dd>/)
+    expect(second).toContain('Выбрано 4 из 4')
+    expect(fixture.selection).toEqual({ version: 2 })
+    expect(fixture.edited).not.toHaveBeenCalled()
+    fixture.changeAccount?.({ detail: { value: 'c' } })
+    const third = readable(render(statement))
+    expect(third).toContain('250 RUB')
+    expect(third).not.toContain('Выбрать операцию: Обмен')
+    expect(third).toContain('Выбрать операцию: Оплата наличными')
+    fixture.changeAccount?.({ detail: { value: '' } })
+    const all = readable(render(statement))
+    expect(all).toContain('Выбрать операцию: Покупка')
+    expect(all).toContain('Выбрать операцию: Поступление')
+    expect(all).not.toContain('После импорта')
+  })
+
+  it('shows the original amount as credit on the receiving account for a same-currency transfer', () => {
+    fixture.trackRow = true
+    const transfer = { position: 1, status: 'selected', selected: true, description: 'Перевод', type: 'transfer', signedAmount: -70,
+      accountId: 'a', accountName: 'Карта', currency: 'RUB', toAccountId: 'b', toAccountName: 'Кошелёк', toCurrency: 'RUB',
+      reasons: [], matches: [] }
+    const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: { schemaVersion: 1, rows: [transfer] } }
+    expect(readable(render(statement))).toContain('Перевод. Карта → Кошелёк. −70 RUB')
+    fixture.changeAccount?.({ detail: { value: 'b' } })
+    expect(readable(render(statement))).toContain('Перевод. Карта → Кошелёк. +70 RUB')
+
+    const missing = { ...transfer, toCurrency: 'AMD', status: 'needs_clarification', reasons: ['destination_amount_required'] }
+    const unknownCredit = readable(render({ ...statement, diagnostics: { schemaVersion: 1, rows: [missing] } }))
+    expect(unknownCredit).toContain('Перевод. Карта → Кошелёк. Нужно уточнить')
+    const zero = { ...transfer, toAmount: 0, status: 'needs_clarification', reasons: ['destination_invalid_amount'] }
+    const zeroCredit = readable(render({ ...statement, diagnostics: { schemaVersion: 1, rows: [zero] } }))
+    expect(zeroCredit).toContain('Перевод. Карта → Кошелёк. 0 RUB. Нужно уточнить')
   })
 
   it('opens a disputed row, saves its correction, and uses current versions to exclude and restore it', async () => {
@@ -665,7 +788,7 @@ describe('Draft diagnostics and results', () => {
       { position: 2, status: 'selected', selected: true, proposalPosition: 1, reasons: [], matches: [] },
     ] } }
     const html = readable(render(statement))
-    expect(html).toContain('<dt>RUB · Расход · Операций 1</dt><dd>100 RUB</dd>')
+    expect(html).toMatch(/Расходы<\/dt><dd[^>]*>100 RUB<\/dd>/)
     expect(html).toContain('aria-label="Выбрать операцию: Проверенный дубль" data-checked="false"')
     const updated = { ...statement, version: 3, diagnostics: { ...statement.diagnostics as Record<string, unknown>, rows: [
       { position: 1, status: 'selected', selected: true, description: 'Проверенный дубль', reasons: [], matches: [] },
@@ -681,7 +804,8 @@ describe('Draft diagnostics and results', () => {
 
   it('applies a partial saved selection, returns to active drafts and shows only written operations by direct link', async () => {
     const rows = [
-      { position: 1, proposalPosition: 1, status: 'selected', selected: true, description: 'Поступление', reasons: [], matches: [] },
+      { position: 1, proposalPosition: 1, status: 'selected', selected: true, description: 'Поступление', type: 'income',
+        accountId: 'a', accountName: 'Карта', currency: 'RUB', signedAmount: 100, reasons: [], matches: [] },
       { position: 2, status: 'excluded', selected: false, description: 'Продукты', reasons: [], matches: [] },
       { position: 3, status: 'needs_clarification', selected: false, description: 'Снятие наличных', reasons: ['destination_account_required'], matches: [] },
     ]
