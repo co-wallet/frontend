@@ -1,5 +1,6 @@
 import { IonCheckbox, IonItemGroup, IonList } from '@ionic/react'
 import { useQuery } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import type { DraftConflictReason, TransactionDraft } from '@/api/transactionDrafts'
 import { categoriesApi, type Category } from '@/api/categories'
 import { currenciesApi, type Currency } from '@/api/currencies'
@@ -11,6 +12,7 @@ import { useAuthStore } from '@/store/authStore'
 import { bankRowReasons, bankRowSelected, bankRowStatus, bankTransferCredit,
   bankTransferIsIncoming, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
+import { BankSavedMatchButton } from './BankSavedMatchButton'
 import type { useDraftReview } from './useDraftReview'
 
 type ReviewControls = ReturnType<typeof useDraftReview>
@@ -67,21 +69,22 @@ function TransferCredit({ facts: { toCurrency, toAmount, currency } }: Pick<Bank
   return <span className="transaction-item__amount-meta">{formatCurrencyAmount(toAmount, toCurrency)}</span>
 }
 
-function BankRowContent({ entry, display, category, conflict, selectable, review, open }: {
+function BankRowContent({ entry, display, category, conflict, selectable, review, open, matchButton }: {
   entry: BankDraftEntry; display: ReturnType<typeof rowDisplay>; category?: Category; conflict?: string; selectable: boolean;
-  review: ReviewControls; open?: () => void;
+  review: ReviewControls; open?: () => void; matchButton?: ReactNode;
 }) {
   const { row, facts } = entry
   const { tags, incoming, ...fields } = display
   const statusTitle = bankRowStatus(row)
   const description = [fields.title, fields.meta, fields.amount, ...tags.map(tag => `#${tag}`), statusTitle, conflict]
   const highlighted = open && ((row.status === 'needs_clarification' && statusTitle) || conflict)
-  return <div className={`bank-draft__row${highlighted ? ' bank-draft__row--review' : ''}`}>
+  return <div className={`bank-draft__row${matchButton ? ' bank-draft__row--saved-match' : ''}${highlighted ? ' bank-draft__row--review' : ''}`}>
     {selectable && <BankRowCheckbox row={row} title={fields.title} review={review} />}
     <TransactionListItem {...fields} category={category} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}
       amountDetails={incoming ? undefined : <TransferCredit facts={facts} />}>
       {!!tags.length && <p className="transaction-item__tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</p>}
     </TransactionListItem>
+    {matchButton}
   </div>
 }
 
@@ -97,10 +100,13 @@ function BankRow({ entry, accountId, draft, review, userId, conflictTitles, cate
   const content = { entry, display, category, conflict, selectable, review }
 
   if (draft.status !== 'draft') return <BankRowContent {...content} selectable={false} />
+  const matchButton = reason !== 'access_changed' && row.matches.some(match => match.kind === 'transaction') &&
+    <BankSavedMatchButton packageId={draft.id} version={draft.version} userId={userId} entry={entry}
+      title={display.title} meta={display.meta} amount={display.amount} category={category} categories={categories} />
   return <DraftRowActions row={row} proposal={proposal} bankEditable={selectable} readOnly={reason === 'access_changed'}
     userId={userId} busy={review.busy} save={review.saveRow}
     details={<RowDetails row={row} {...display} conflict={conflict} />}>
-    {({ open }) => <BankRowContent {...content} open={open} />}
+    {({ open }) => <BankRowContent {...content} open={open} matchButton={matchButton} />}
   </DraftRowActions>
 }
 

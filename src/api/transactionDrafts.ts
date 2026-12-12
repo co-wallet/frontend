@@ -65,6 +65,11 @@ export interface TransactionDraftBalance {
   projected: string
 }
 
+export interface SavedBankImportMatch {
+  reason: string
+  transaction: Transaction
+}
+
 export const transactionDraftsPath = '/transaction-draft-packages'
 export const transactionDraftHistoryPath = '/transaction-draft-history'
 const packagePath = (id: string) => `${transactionDraftsPath}/${encodeURIComponent(id)}`
@@ -81,6 +86,10 @@ export const transactionDraftsApi = {
   },
   async get(id: string, signal?: AbortSignal) {
     const { data } = await apiClient.get<TransactionDraft>(packagePath(id), { signal })
+    return data
+  },
+  async savedBankMatches(id: string, position: number, signal?: AbortSignal) {
+    const { data } = await apiClient.get<SavedBankImportMatch[]>(`${packagePath(id)}/bank-rows/${position}/saved-matches`, { signal })
     return data
   },
   async balances(id: string, selection: TransactionDraftSelection, signal?: AbortSignal) {

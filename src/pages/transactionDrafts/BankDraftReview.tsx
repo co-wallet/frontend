@@ -141,10 +141,14 @@ export function bankRowNeedsClarification(row: BankDraftRow) {
   return row.status === 'needs_clarification' && !legacyOnly
 }
 
+export function bankMatchReason(reason: string) {
+  return reasonTitles[reason] ?? 'Проверьте совпадение'
+}
+
 export function bankRowReasons(row: BankDraftRow) {
   return [
     ...row.reasons.map(reason => reasonTitles[reason]).filter(Boolean),
-    ...row.matches.map(match => `${matchTitle(match)} · ${reasonTitles[match.reason] ?? 'Проверьте совпадение'}`),
+    ...row.matches.map(match => `${matchTitle(match)} · ${bankMatchReason(match.reason)}`),
   ]
 }
 

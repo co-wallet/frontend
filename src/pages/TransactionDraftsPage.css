@@ -150,6 +150,22 @@
   display: flex;
 }
 
+.bank-draft__row--saved-match {
+  background: rgba(var(--account-icon-color-purple-rgb), .10);
+  box-shadow: inset 3px 0 var(--account-icon-color-purple);
+}
+
+.bank-draft__saved-match-button {
+  --color: var(--account-icon-color-purple);
+  --padding-start: 0;
+  --padding-end: 0;
+  flex: none;
+  align-self: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0 .25rem;
+}
+
 .bank-draft__row--review {
   background: rgba(var(--ion-color-warning-rgb), .15);
   box-shadow: inset 3px 0 var(--ion-color-warning-shade);
@@ -184,6 +200,27 @@
 
 .bank-draft__details p {
   margin-block: .375rem;
+}
+
+.bank-match-comparison {
+  display: grid;
+  gap: 1rem;
+  padding-block: 1rem;
+}
+
+.bank-match-comparison h2 {
+  margin: 0 0 .5rem;
+  font-size: 1rem;
+}
+
+.bank-match-comparison ion-list {
+  padding: 0;
+}
+
+.bank-match-comparison p {
+  margin: .5rem 0;
+  color: var(--transaction-secondary-text);
+  font-size: .875rem;
 }
 
 .bank-draft-form :is([aria-invalid="true"], .ion-invalid) {

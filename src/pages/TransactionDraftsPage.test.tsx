@@ -11,6 +11,9 @@ const fixture = vi.hoisted(() => ({
   queryEnabled: false,
   projectedBalances: undefined as TransactionDraftBalance[] | undefined,
   estimatedBalances: [] as TransactionDraftBalance[],
+  savedMatches: [] as { reason: string; transaction: Transaction }[],
+  savedMatchStatus: 'ready' as 'ready' | 'loading' | 'error',
+  retrySavedMatch: vi.fn(),
   estimateVersion: undefined as number | undefined,
   currentAccounts: undefined as { id: string; balance: { totalNative: number } }[] | undefined,
   currencyRates: [] as { code: string; rateToUsd: number }[],
@@ -73,6 +76,10 @@ vi.mock('@tanstack/react-query', () => ({
       fixture.estimateVersion = enabled ? queryKey[5] as number : undefined
       return { data: enabled ? fixture.estimatedBalances : undefined, isSuccess: enabled }
     }
+    if (queryKey[4] === 'saved-matches') return {
+      data: fixture.savedMatches, isPending: fixture.savedMatchStatus === 'loading',
+      isError: fixture.savedMatchStatus === 'error', refetch: fixture.retrySavedMatch,
+    }
     fixture.selection = queryKey[queryKey.length - 1] as TransactionDraftSelection
     fixture.queryEnabled = enabled
     const projected = fixture.selection.proposalIds?.includes('refund') ? '9000' : '8800'
@@ -132,10 +139,13 @@ vi.mock('@ionic/react', () => ({
   IonToolbar: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   IonButtons: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  IonButton: ({ children, disabled, onClick, routerLink }: { children: ReactNode; disabled?: boolean; onClick?: () => void; routerLink?: string }) => {
+  IonButton: ({ children, disabled, onClick, routerLink, 'aria-label': label }: {
+    children: ReactNode; disabled?: boolean; onClick?: () => void; routerLink?: string; 'aria-label'?: string;
+  }) => {
     if (children === 'Выбрать все') fixture.selectAll = disabled ? undefined : onClick
     if (typeof children === 'string' && !disabled && onClick) fixture.actions.set(children, onClick)
-    return routerLink ? <a href={routerLink}>{children}</a> : <button disabled={disabled}>{children}</button>
+    if (label && !disabled && onClick) fixture.actions.set(label, onClick)
+    return routerLink ? <a href={routerLink}>{children}</a> : <button aria-label={label} disabled={disabled}>{children}</button>
   },
   IonCheckbox: ({ children, onIonChange, checked, 'aria-label': label }: {
     children: ReactNode
@@ -179,6 +189,9 @@ beforeEach(() => {
   fixture.queryError = null
   fixture.projectedBalances = undefined
   fixture.estimatedBalances = []
+  fixture.savedMatches = []
+  fixture.savedMatchStatus = 'ready'
+  fixture.retrySavedMatch.mockReset()
   fixture.estimateVersion = undefined
   fixture.currentAccounts = undefined
   fixture.currencyRates = []
@@ -392,6 +405,42 @@ const costDraft: TransactionDraft = {
 }
 
 describe('Draft diagnostics and results', () => {
+  it('highlights a match on the account and opens a comparison with the saved operation', () => {
+    fixture.trackRow = true
+    fixture.savedMatches = [{ reason: 'same_bank_operation', transaction: {
+      id: 'saved', description: 'Сохранённый билет', accountName: 'Карта', type: 'expense', amount: 900,
+      currency: 'RUB', date: '2026-12-11',
+    } as Transaction }]
+    const row = { status: 'already_accounted', selected: false, type: 'expense', currency: 'RUB', signedAmount: -900,
+      accountId: 'bank', accountName: 'Карта', date: '2026-12-11', reasons: [] }
+    const statement = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: { schemaVersion: 1, rows: [
+      { ...row, position: 1, description: 'Билет из выписки', matches: [{ kind: 'transaction', reason: 'same_bank_operation' }] },
+      { ...row, position: 2, description: 'Повтор в файле', matches: [{ kind: 'row', position: 1, reason: 'same_screenshot_row' }] },
+    ] } }
+    const html = render(statement)
+    const action = 'Сверить с операцией на счёте: Билет из выписки'
+    expect(html.match(/bank-draft__row--saved-match/g)).toHaveLength(1)
+    expect(html).toContain(`aria-label="${action}"`)
+    expect(html).not.toContain('>Точный дубль<')
+    expect(html).not.toContain('Сохранённый билет')
+    fixture.actions.get(action)?.()
+    const comparison = readable(render(statement))
+    expect(comparison).toContain('>Операция на счёте<')
+    expect(comparison).toContain('>Сохранённый билет<')
+    expect(comparison).toContain('Совпадает идентификатор банка')
+    expect(fixture.edited).not.toHaveBeenCalled()
+
+    fixture.savedMatchStatus = 'loading'
+    expect(render(statement)).toContain('Ищем совпадения…')
+    fixture.savedMatchStatus = 'error'
+    expect(render(statement)).toContain('Не удалось загрузить совпадения.')
+    fixture.actions.get('Повторить')?.()
+    expect(fixture.retrySavedMatch).toHaveBeenCalledOnce()
+    fixture.savedMatchStatus = 'ready'
+    fixture.savedMatches = []
+    expect(render(statement)).toContain('Сохранённое совпадение больше не найдено.')
+  })
+
   it('sorts all bank rows by date, counts incomplete selections, and sends only the saved version', () => {
     const statement: TransactionDraft = { ...draft, bankRowsEditable: true, diagnostics: {
       schemaVersion: 1, totals: [], reconciliation: [], rows: [
