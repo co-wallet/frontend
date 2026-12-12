@@ -204,6 +204,7 @@
 
 .bank-match-comparison {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding-block: 1rem;
 }
@@ -215,6 +216,11 @@
 
 .bank-match-comparison ion-list {
   padding: 0;
+}
+
+.bank-match-comparison .transaction-item__label :is(h2, p) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .bank-match-comparison p {
