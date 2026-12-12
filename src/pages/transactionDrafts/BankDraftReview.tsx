@@ -102,6 +102,10 @@ export function bankDraftEntries(rows: BankDraftRow[], proposals: TransactionDra
 
 export type BankDraftEntry = ReturnType<typeof bankDraftEntries>[number]
 
+export function bankSourceAmountIsInvalid(reasons: string[] = []) {
+  return reasons.includes('invalid_amount') || reasons.includes('sign_mismatch')
+}
+
 export function bankTransferIsIncoming(facts: BankDraftEntry['facts'], accountId?: string) {
   return !!accountId && facts.type === 'transfer' && facts.toAccountId === accountId
 }

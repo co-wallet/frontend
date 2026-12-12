@@ -94,27 +94,42 @@ export function isSharedTransaction(
     && tx.shares?.some((share) => share.userId === currentUserId)
 }
 
+type CurrencyRate = Pick<Currency, 'code' | 'rateToUsd'>
+
+function unitsPerUsd(currency: string, rates: readonly CurrencyRate[]) {
+  if (currency === 'USD') return 1
+  const rate = rates.find(item => item.code === currency)?.rateToUsd
+  return rate != null && Number.isFinite(rate) && rate > 0 ? rate : null
+}
+
 export function transactionDefaultCurrencyAmount(
   tx: Transaction,
   account: Account | undefined,
   currentUserId: string | undefined,
   defaultCurrency: string,
-  currencies: readonly Pick<Currency, 'code' | 'rateToUsd'>[] = [],
+  currencies: readonly CurrencyRate[] = [],
   amountMode: AmountMode = 'share',
 ): number | null {
   const userAmount = amountMode === 'total' ? tx.amount : transactionUserAmount(tx, account, currentUserId)
-  if (tx.currency === defaultCurrency) return userAmount
+  return transactionAmountInCurrency(tx, defaultCurrency, currencies, userAmount)
+}
+
+export function transactionAmountInCurrency(
+  tx: Pick<Transaction, 'currency' | 'amount' | 'defaultCurrency' | 'defaultCurrencyAmount'>,
+  defaultCurrency: string,
+  currencies: readonly CurrencyRate[] = [],
+  amount = tx.amount,
+): number | null {
+  if (tx.currency === defaultCurrency) return amount
   if (tx.defaultCurrency === defaultCurrency && tx.defaultCurrencyAmount != null) {
     if (tx.amount === 0) return tx.defaultCurrencyAmount
-    return tx.defaultCurrencyAmount * (userAmount / tx.amount)
+    return tx.defaultCurrencyAmount * (amount / tx.amount)
   }
-  if (userAmount === 0) return 0
-  const sourceRate = tx.currency === 'USD' ? 1 : currencies.find((c) => c.code === tx.currency)?.rateToUsd
-  const targetRate = defaultCurrency === 'USD' ? 1 : currencies.find((c) => c.code === defaultCurrency)?.rateToUsd
-  if (sourceRate == null || targetRate == null
-    || !Number.isFinite(sourceRate) || !Number.isFinite(targetRate)
-    || sourceRate <= 0 || targetRate <= 0) return null
-  return userAmount * targetRate / sourceRate
+  if (amount === 0) return 0
+  const sourceRate = unitsPerUsd(tx.currency, currencies)
+  const targetRate = unitsPerUsd(defaultCurrency, currencies)
+  if (sourceRate == null || targetRate == null) return null
+  return amount * targetRate / sourceRate
 }
 
 export function formatTransactionDate(dateKey: string, now = new Date()): string {
@@ -157,6 +172,20 @@ export function formatPeriodControlLabel(
   return `${formatCompactPeriodDate(dateFrom)} - ${formatCompactPeriodDate(dateTo)}`
 }
 
+export function transactionDayTotal<T extends { type?: TransactionType }>(
+  items: T[], amountInDefaultCurrency: (tx: T) => number | null,
+) {
+  let total: number | null = null
+  for (const tx of items) {
+    if (tx.type === 'transfer') continue
+    if (!tx.type) return null
+    const amount = amountInDefaultCurrency(tx)
+    if (amount == null) return null
+    total = (total ?? 0) + (tx.type === 'income' ? amount : -amount)
+  }
+  return total
+}
+
 export function groupTransactionsByDate(
   transactions: Transaction[],
   amountInDefaultCurrency: (tx: Transaction) => number | null,
@@ -172,26 +201,11 @@ export function groupTransactionsByDate(
     .sort((a, b) => b.localeCompare(a))
     .map((dateKey) => {
       const items = groups.get(dateKey) ?? []
-      let total = 0
-      let canShowTotal = false
-
-      for (const tx of items) {
-        if (tx.type === 'transfer') continue
-        const amount = amountInDefaultCurrency(tx)
-        if (amount == null) {
-          canShowTotal = false
-          total = 0
-          break
-        }
-        canShowTotal = true
-        total += tx.type === 'income' ? amount : -amount
-      }
-
       return {
         dateKey,
         label: formatTransactionDate(dateKey, now),
         items,
-        total: canShowTotal ? total : null,
+        total: transactionDayTotal(items, amountInDefaultCurrency),
       }
     })
 }

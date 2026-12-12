@@ -22,11 +22,9 @@ import {
   IonInfiniteScroll,
   IonInfiniteScrollContent,
   IonItem,
-  IonItemDivider,
   IonItemGroup,
   IonLabel,
   IonList,
-  IonNote,
   IonPage,
   IonPopover,
   IonRouterLink,
@@ -56,6 +54,7 @@ import {
 } from '@/components/CategoryIcon'
 import { FilterSheet } from '@/components/FilterSheet'
 import { TransactionItem } from '@/components/TransactionItem'
+import { TransactionDateDivider } from '@/components/TransactionDateDivider'
 import { QuickTransactionFab } from '@/components/QuickTransactionFab'
 import {
   buildTransactionAnalyticsParams,
@@ -665,19 +664,7 @@ export function TransactionsPage() {
             <IonList className="transactions-list">
               {groupedTransactions.map(({ dateKey, label, items, total }) => (
                 <IonItemGroup key={dateKey}>
-                  <IonItemDivider sticky className="transactions-date-divider">
-                    <IonLabel role="heading" aria-level={2}>
-                      <span className="transactions-date-divider__date">{label}</span>
-                    </IonLabel>
-                    {total != null && (
-                      <IonNote
-                        slot="end"
-                        className={`transactions-date-divider__total ${total < 0 ? 'is-expense' : total > 0 ? 'is-income' : ''}`}
-                      >
-                        {formatCurrencyAmount(total, defaultCurrency, 2)}
-                      </IonNote>
-                    )}
-                  </IonItemDivider>
+                  <TransactionDateDivider label={label} total={total} currency={defaultCurrency} />
                   {items.map((tx) => (
                     <TransactionItem
                       swipeActions={false}

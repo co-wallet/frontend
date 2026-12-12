@@ -1,13 +1,16 @@
-import { IonCheckbox, IonItemDivider, IonLabel, IonList } from '@ionic/react'
+import { IonCheckbox, IonItemGroup, IonList } from '@ionic/react'
 import { useQuery } from '@tanstack/react-query'
 import type { DraftConflictReason, TransactionDraft } from '@/api/transactionDrafts'
 import { categoriesApi, type Category } from '@/api/categories'
+import { currenciesApi, type Currency } from '@/api/currencies'
 import { TransactionListItem } from '@/components/TransactionItem'
-import { formatTransactionDate, TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
-import { bankRowReasons, bankRowSelected, bankRowStatus, bankTransferCredit, bankTransferIsIncoming,
-  type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
+import { TransactionDateDivider } from '@/components/TransactionDateDivider'
+import { formatCurrencyAmount, formatTransactionDate, transactionAmountInCurrency, transactionDayTotal,
+  TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
+import { useAuthStore } from '@/store/authStore'
+import { bankRowReasons, bankRowSelected, bankRowStatus, bankSourceAmountIsInvalid, bankTransferCredit,
+  bankTransferIsIncoming, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
-import { draftMoney } from './draftMoney'
 import type { useDraftReview } from './useDraftReview'
 
 type ReviewControls = ReturnType<typeof useDraftReview>
@@ -15,7 +18,7 @@ type ReviewControls = ReturnType<typeof useDraftReview>
 function signedMoney(amount?: number, currency = '') {
   if (amount == null) return
   const sign = amount < 0 ? '−' : amount > 0 ? '+' : ''
-  return sign + draftMoney(Math.abs(amount), currency).trimEnd()
+  return sign + formatCurrencyAmount(Math.abs(amount), currency).trimEnd()
 }
 
 function amountInAccount(facts: BankDraftEntry['facts'], incoming: boolean) {
@@ -61,7 +64,7 @@ function BankRowCheckbox({ row, title, review }: { row: BankDraftRow; title: str
 
 function TransferCredit({ facts: { toCurrency, toAmount, currency } }: Pick<BankDraftEntry, 'facts'>) {
   if (!toCurrency || toCurrency === currency || toAmount == null) return null
-  return <span className="transaction-item__amount-meta">{draftMoney(toAmount, toCurrency)}</span>
+  return <span className="transaction-item__amount-meta">{formatCurrencyAmount(toAmount, toCurrency)}</span>
 }
 
 function BankRowContent({ entry, display, category, conflict, selectable, review, open }: {
@@ -110,7 +113,16 @@ interface BankDraftRowsProps {
   conflictTitles: Record<DraftConflictReason, string>
 }
 
-function groupsByDate(entries: BankDraftEntry[]) {
+function dailyAmount(facts: BankDraftEntry['facts'], defaultCurrency: string, currencies: Currency[]) {
+  const { signedAmount, currency, defaultCurrencyAmount, reasons } = facts
+  if (signedAmount == null || !currency || bankSourceAmountIsInvalid(reasons)) return null
+  return transactionAmountInCurrency({
+    amount: Math.abs(signedAmount), currency,
+    defaultCurrency: facts.defaultCurrency ?? null, defaultCurrencyAmount: defaultCurrencyAmount ?? null,
+  }, defaultCurrency, currencies)
+}
+
+function groupsByDate(entries: BankDraftEntry[], applied: boolean, currency: string, currencies: Currency[]) {
   const groups = new Map<string, BankDraftEntry[]>()
   for (const entry of entries) {
     const date = entry.facts.date?.slice(0, 10) ?? ''
@@ -118,21 +130,30 @@ function groupsByDate(entries: BankDraftEntry[]) {
     group.push(entry)
     groups.set(date, group)
   }
-  return [...groups.keys()].sort().reverse().map(date => ({ date, items: groups.get(date)! }))
+  return [...groups.keys()].sort().reverse().map(date => {
+    const items = groups.get(date)!
+    const selected = applied ? items : items.filter(({ row }) => bankRowSelected(row))
+    const total = date ? transactionDayTotal(selected.map(({ facts }) => facts), facts => dailyAmount(facts, currency, currencies)) : null
+    return { date, items, total }
+  })
 }
 
 export function BankDraftRows({ entries, ...props }: BankDraftRowsProps) {
+  const defaultCurrency = useAuthStore(state => state.user?.defaultCurrency ?? 'USD')
+  const currencyCodes = [...new Set([defaultCurrency, ...entries.map(({ facts }) => facts.currency).filter((code): code is string => !!code)])].sort()
+  const { data: currencies = [] } = useQuery({
+    queryKey: ['currencies', currencyCodes], queryFn: () => currenciesApi.list(currencyCodes), enabled: currencyCodes.length > 1, staleTime: 60_000,
+  })
   const expenses = useQuery({ queryKey: ['categories', 'expense'], queryFn: () => categoriesApi.list('expense') })
   const income = useQuery({ queryKey: ['categories', 'income'], queryFn: () => categoriesApi.list('income') })
   const categories = new Map([...(expenses.data ?? []), ...(income.data ?? [])].map(category => [category.id, category]))
-  const shown = props.draft.status === 'applied' ? entries.filter(({ row }) => row.status === 'applied') : entries
+  const applied = props.draft.status === 'applied'
+  const shown = applied ? entries.filter(({ row }) => row.status === 'applied') : entries
 
   return <IonList className="bank-draft__list" aria-label="Операции пакета">
-    {groupsByDate(shown).flatMap(({ date, items }) => [
-      <IonItemDivider key={date} sticky className="transactions-date-divider">
-        <IonLabel role="heading" aria-level={2}>{date ? formatTransactionDate(date) : 'Без даты'}</IonLabel>
-      </IonItemDivider>,
-      ...items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} />),
-    ])}
+    {groupsByDate(shown, applied, defaultCurrency, currencies).map(({ date, items, total }) => <IonItemGroup key={date}>
+      <TransactionDateDivider label={date ? formatTransactionDate(date) : 'Без даты'} total={total} currency={defaultCurrency} />
+      {items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} />)}
+    </IonItemGroup>)}
   </IonList>
 }

@@ -4,7 +4,8 @@ import { useState } from 'react'
 import { accountsApi } from '@/api/accounts'
 import type { TransactionDraftBalance } from '@/api/transactionDrafts'
 import { SummaryStripValues } from '@/components/SummaryStrip'
-import { bankDraftAccountQueryKey, bankRowSelected, bankTransferCredit, bankTransferIsIncoming, type BankDraftEntry } from './BankDraftReview'
+import { bankDraftAccountQueryKey, bankRowSelected, bankSourceAmountIsInvalid, bankTransferCredit, bankTransferIsIncoming,
+  type BankDraftEntry } from './BankDraftReview'
 import { draftMoney, draftMoneyFromUnits, draftMoneyUnits } from './draftMoney'
 
 interface DraftAccount {
@@ -54,11 +55,10 @@ export function BankDraftAccountPicker({ accounts, account, onChange }: {
   </IonSelect>
 }
 
-const sourceAmountErrors = new Set(['invalid_amount', 'sign_mismatch'])
 const creditAmountErrors = new Set(['destination_invalid_currency', 'destination_invalid_amount', 'destination_amount_mismatch'])
 
 function accountFlow({ facts, row }: BankDraftEntry, accountId: string) {
-  const sourceInvalid = row.reasons.some(reason => sourceAmountErrors.has(reason))
+  const sourceInvalid = bankSourceAmountIsInvalid(row.reasons)
   if (bankTransferIsIncoming(facts, accountId)) {
     const creditInvalid = row.reasons.some(reason => creditAmountErrors.has(reason))
     return { ...bankTransferCredit(facts), type: 'income' as const, invalid: creditInvalid || (facts.toAmount == null && sourceInvalid) }
