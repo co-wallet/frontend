@@ -132,8 +132,13 @@ function matchTitle(match: Match) {
 
 export function bankRowStatus(row: BankDraftRow) {
   if (row.status === 'selected') return
-  if (row.status === 'needs_clarification' && row.reasons.length === 1 && row.reasons[0] === legacyExclusionReason) return
+  if (row.status === 'needs_clarification' && !bankRowNeedsClarification(row)) return
   return statusTitles[row.status]
+}
+
+export function bankRowNeedsClarification(row: BankDraftRow) {
+  const legacyOnly = row.reasons.length === 1 && row.reasons[0] === legacyExclusionReason
+  return row.status === 'needs_clarification' && !legacyOnly
 }
 
 export function bankRowReasons(row: BankDraftRow) {

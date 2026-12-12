@@ -159,7 +159,8 @@ function BankDraftPackage({ draft, review, userId, report }: ReviewSectionProps 
   return <div className="transaction-drafts__review bank-draft">
     {multiple && <BankDraftAccountPicker accounts={accounts} account={account} onChange={setScope} />}
     {account && <BankDraftAccountSummary account={account} entries={accountEntries} userId={userId}
-      balances={review.balances.isSuccess ? review.balances.data : []} />}
+      balances={review.balances.isSuccess ? review.balances.data : review.estimate.data ?? []}
+      estimated={!review.balances.isSuccess && review.estimate.isSuccess} />}
     {open ? <BankDraftControls draft={draft} review={review} rowCount={entries.length} />
       : <CompletedBankDraft draft={draft} chosen={review.chosen} />}
     <BankDraftRows entries={visibleEntries} accountId={account?.id}

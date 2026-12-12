@@ -5,7 +5,7 @@ import { isAxiosError } from 'axios'
 import {
   transactionDraftsApi, type DraftConflictReason, type TransactionDraft, type TransactionDraftProposal, type TransactionDraftSelection,
 } from '@/api/transactionDrafts'
-import { bankReport, bankRowProposal, bankRowSelected, type BankReport } from './BankDraftReview'
+import { bankReport, bankRowNeedsClarification, bankRowProposal, bankRowSelected, type BankReport } from './BankDraftReview'
 import type { DraftRowChange } from './DraftRowActions'
 
 export const draftsKey = (userId: string | undefined) => ['transaction-draft-packages', userId] as const
@@ -92,7 +92,7 @@ function reviewSelection(draft: TransactionDraft, local: TransactionDraftProposa
   return {
     chosen, chosenIds,
     selectedCount: chosenRows?.length ?? chosenIds.length,
-    bankIncomplete: Boolean(chosenRows?.some(row => row.status === 'needs_clarification')),
+    bankIncomplete: Boolean(chosenRows?.some(bankRowNeedsClarification)),
     request: statement ? { version: draft.version } : { version: draft.version, proposalIds: chosenIds },
   }
 }
@@ -138,26 +138,39 @@ function useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount, confir
   return { requestConfirmation, requestRejection }
 }
 
+function useDraftProjections(draft: TransactionDraft, userId: string, chosen: ReturnType<typeof reviewSelection>, bank: boolean) {
+  const { request, selectedCount, bankIncomplete } = chosen
+  const openSelection = draft.status === 'draft' && selectedCount > 0
+  const validating = openSelection && !bankIncomplete
+  const balances = useQuery({
+    queryKey: [...detailKey(userId, draft.id), 'balances', request],
+    queryFn: ({ signal }) => transactionDraftsApi.balances(draft.id, request, signal),
+    enabled: validating,
+    retry: false,
+  })
+  const estimate = useQuery({
+    queryKey: [...detailKey(userId, draft.id), 'balance-estimate', draft.version],
+    queryFn: ({ signal }) => transactionDraftsApi.estimateBalances(draft.id, draft.version, signal),
+    enabled: bank && openSelection && (bankIncomplete || balances.isError),
+    retry: false,
+  })
+  return { balances, estimate, validating }
+}
+
 export function useDraftReview(draft: TransactionDraft, userId: string, openLatest?: (id: string) => void, onBankClosed?: () => void) {
   const selection = useSelection(draft)
   const report = bankReport(draft)
   const chosen = reviewSelection(draft, selection.chosen, report)
-  const { request, selectedCount, bankIncomplete } = chosen
+  const { request, selectedCount } = chosen
   const mutations = useDraftMutations(draft, userId, openLatest, onBankClosed)
   const { confirm, edit, reject, busy } = mutations
-  const enabled = draft.status === 'draft' && selectedCount > 0 && !bankIncomplete
-  const balances = useQuery({
-    queryKey: [...detailKey(userId, draft.id), 'balances', request],
-    queryFn: ({ signal }) => transactionDraftsApi.balances(draft.id, request, signal),
-    enabled,
-    retry: false,
-  })
-  const canConfirm = enabled && balances.isSuccess && !balances.isFetching && !confirm.isError && !busy
+  const { balances, estimate, validating } = useDraftProjections(draft, userId, chosen, !!report)
+  const canConfirm = validating && balances.isSuccess && !balances.isFetching && !confirm.isError && !busy
   const dialogs = useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount: report?.rows.length,
     confirm: () => confirm.mutate(request), reject: () => reject.mutate() })
 
   return {
-    ...mutations, ...selection, ...chosen, ...dialogs, balances, conflicts: reviewConflicts(balances.error, confirm.error), canConfirm,
+    ...mutations, ...selection, ...chosen, ...dialogs, balances, estimate, conflicts: reviewConflicts(balances.error, confirm.error), canConfirm,
     toggle(id: string, checked: boolean) { confirm.reset(); selection.toggle(id, checked) },
     selectAll() { confirm.reset(); selection.selectAll() },
     saveRow(change: DraftRowChange) { confirm.reset(); return edit.mutateAsync(change) },

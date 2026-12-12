@@ -87,6 +87,10 @@ export const transactionDraftsApi = {
     const { data } = await apiClient.post<TransactionDraftBalance[]>(`${packagePath(id)}/balance-preview`, selection, { signal })
     return data
   },
+  async estimateBalances(id: string, version: number, signal?: AbortSignal) {
+    const { data } = await apiClient.post<TransactionDraftBalance[]>(`${packagePath(id)}/balance-estimate`, { version }, { signal })
+    return data
+  },
   confirm: (id: string, selection: TransactionDraftSelection) => postDraftAction(id, 'confirm', selection),
   reject: (id: string, version: number) => postDraftAction(id, 'reject', { version }),
   async editProposal(id: string, proposalId: string, edit: ProposalChange & { version: number }) {

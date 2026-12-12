@@ -5,10 +5,10 @@ import { categoriesApi, type Category } from '@/api/categories'
 import { currenciesApi, type Currency } from '@/api/currencies'
 import { TransactionListItem } from '@/components/TransactionItem'
 import { TransactionDateDivider } from '@/components/TransactionDateDivider'
-import { formatCurrencyAmount, formatTransactionDate, transactionAmountInCurrency, transactionDayTotal,
+import { formatCurrencyAmount, formatTransactionDate, transactionAmountInCurrency,
   TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
-import { bankRowReasons, bankRowSelected, bankRowStatus, bankSourceAmountIsInvalid, bankTransferCredit,
+import { bankRowReasons, bankRowSelected, bankRowStatus, bankTransferCredit,
   bankTransferIsIncoming, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
 import type { useDraftReview } from './useDraftReview'
@@ -113,16 +113,44 @@ interface BankDraftRowsProps {
   conflictTitles: Record<DraftConflictReason, string>
 }
 
-function dailyAmount(facts: BankDraftEntry['facts'], defaultCurrency: string, currencies: Currency[]) {
-  const { signedAmount, currency, defaultCurrencyAmount, reasons } = facts
-  if (signedAmount == null || !currency || bankSourceAmountIsInvalid(reasons)) return null
-  return transactionAmountInCurrency({
-    amount: Math.abs(signedAmount), currency,
-    defaultCurrency: facts.defaultCurrency ?? null, defaultCurrencyAmount: defaultCurrencyAmount ?? null,
-  }, defaultCurrency, currencies)
+interface DayMovement {
+  accountId: string
+  amount: number
+  currency: string
+  defaultCurrency: string | null
+  defaultCurrencyAmount: number | null
 }
 
-function groupsByDate(entries: BankDraftEntry[], applied: boolean, currency: string, currencies: Currency[]) {
+function sourceDayMovement(facts: BankDraftEntry['facts']): DayMovement | undefined {
+  const { accountId, signedAmount, currency, type, reasons } = facts
+  if (!accountId || signedAmount == null || !currency || reasons?.includes('invalid_amount')) return
+  return {
+    accountId, currency, amount: type === 'transfer' ? -Math.abs(signedAmount) : signedAmount,
+    defaultCurrency: facts.defaultCurrency ?? null, defaultCurrencyAmount: facts.defaultCurrencyAmount ?? null,
+  }
+}
+
+function creditDayMovement(facts: BankDraftEntry['facts']): DayMovement | undefined {
+  if (facts.type !== 'transfer' || !facts.toAccountId) return
+  if (facts.toAmount == null && facts.reasons?.includes('invalid_amount')) return
+  const credit = bankTransferCredit(facts)
+  if (credit.amount == null || credit.amount < 0 || !credit.currency) return
+  return { accountId: facts.toAccountId, amount: credit.amount, currency: credit.currency, defaultCurrency: null, defaultCurrencyAmount: null }
+}
+
+function bankDayTotal(entries: BankDraftEntry[], accountId: string | undefined, currency: string, currencies: Currency[]) {
+  let total: number | null = null
+  for (const { facts } of entries) {
+    for (const movement of [sourceDayMovement(facts), creditDayMovement(facts)]) {
+      if (!movement || (accountId && movement.accountId !== accountId)) continue
+      const converted = transactionAmountInCurrency({ ...movement, amount: Math.abs(movement.amount) }, currency, currencies)
+      if (converted != null) total = (total ?? 0) + Math.sign(movement.amount) * converted
+    }
+  }
+  return total
+}
+
+function groupsByDate(entries: BankDraftEntry[], applied: boolean, accountId: string | undefined, currency: string, currencies: Currency[]) {
   const groups = new Map<string, BankDraftEntry[]>()
   for (const entry of entries) {
     const date = entry.facts.date?.slice(0, 10) ?? ''
@@ -133,14 +161,15 @@ function groupsByDate(entries: BankDraftEntry[], applied: boolean, currency: str
   return [...groups.keys()].sort().reverse().map(date => {
     const items = groups.get(date)!
     const selected = applied ? items : items.filter(({ row }) => bankRowSelected(row))
-    const total = date ? transactionDayTotal(selected.map(({ facts }) => facts), facts => dailyAmount(facts, currency, currencies)) : null
+    const total = date ? bankDayTotal(selected, accountId, currency, currencies) : null
     return { date, items, total }
   })
 }
 
 export function BankDraftRows({ entries, ...props }: BankDraftRowsProps) {
   const defaultCurrency = useAuthStore(state => state.user?.defaultCurrency ?? 'USD')
-  const currencyCodes = [...new Set([defaultCurrency, ...entries.map(({ facts }) => facts.currency).filter((code): code is string => !!code)])].sort()
+  const currencyCodes = [...new Set([defaultCurrency, ...entries.flatMap(({ facts }) => [facts.currency, facts.toCurrency])])]
+    .filter((code): code is string => !!code).sort()
   const { data: currencies = [] } = useQuery({
     queryKey: ['currencies', currencyCodes], queryFn: () => currenciesApi.list(currencyCodes), enabled: currencyCodes.length > 1, staleTime: 60_000,
   })
@@ -151,7 +180,7 @@ export function BankDraftRows({ entries, ...props }: BankDraftRowsProps) {
   const shown = applied ? entries.filter(({ row }) => row.status === 'applied') : entries
 
   return <IonList className="bank-draft__list" aria-label="Операции пакета">
-    {groupsByDate(shown, applied, defaultCurrency, currencies).map(({ date, items, total }) => <IonItemGroup key={date}>
+    {groupsByDate(shown, applied, props.accountId, defaultCurrency, currencies).map(({ date, items, total }) => <IonItemGroup key={date}>
       <TransactionDateDivider label={date ? formatTransactionDate(date) : 'Без даты'} total={total} currency={defaultCurrency} />
       {items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} />)}
     </IonItemGroup>)}

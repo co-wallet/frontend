@@ -10,6 +10,8 @@ const fixture = vi.hoisted(() => ({
   queryError: null as unknown,
   queryEnabled: false,
   projectedBalances: undefined as TransactionDraftBalance[] | undefined,
+  estimatedBalances: [] as TransactionDraftBalance[],
+  estimateVersion: undefined as number | undefined,
   currentAccounts: undefined as { id: string; balance: { totalNative: number } }[] | undefined,
   currencyRates: [] as { code: string; rateToUsd: number }[],
   changeAccount: undefined as ((event: { detail: { value: string } }) => void) | undefined,
@@ -66,6 +68,10 @@ vi.mock('@tanstack/react-query', () => ({
     if (queryKey[2] === 'list' || queryKey.length === 4) {
       const data = queryKey[2] === 'list' ? fixture.history : fixture.package
       return { data, isPending: !data && !fixture.loadError, isError: !!fixture.loadError, error: fixture.loadError }
+    }
+    if (queryKey[4] === 'balance-estimate') {
+      fixture.estimateVersion = enabled ? queryKey[5] as number : undefined
+      return { data: enabled ? fixture.estimatedBalances : undefined, isSuccess: enabled }
     }
     fixture.selection = queryKey[queryKey.length - 1] as TransactionDraftSelection
     fixture.queryEnabled = enabled
@@ -172,6 +178,8 @@ beforeEach(() => {
   fixture.omitted = new Set()
   fixture.queryError = null
   fixture.projectedBalances = undefined
+  fixture.estimatedBalances = []
+  fixture.estimateVersion = undefined
   fixture.currentAccounts = undefined
   fixture.currencyRates = []
   fixture.changeAccount = undefined
@@ -487,38 +495,44 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('transaction-item__amount-meta">200 ₽')
   })
 
-  it('shows the daily net of selected income and expenses in the usual date header', () => {
+  it('shows the daily net for the selected account including the debit side of a transfer', () => {
+    fixture.trackRow = true
     const row = { status: 'selected', selected: true, accountId: 'a', currency: 'RUB', date: '2026-12-08', reasons: [], matches: [] }
-    const html = readable(render({ ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [
+    const statement = { ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [
       { ...row, position: 1, type: 'expense', signedAmount: -20.12 },
       { ...row, position: 2, type: 'income', signedAmount: 100 },
       { ...row, position: 3, type: 'expense', signedAmount: -500, status: 'excluded', selected: false },
       { ...row, position: 4, type: 'transfer', signedAmount: -70, toAccountId: 'b', toCurrency: 'RUB' },
       { ...row, position: 5, type: 'income', signedAmount: 10, date: undefined },
-    ] } }))
+    ] } }
+    const html = readable(render(statement))
     expect(html).toContain('transactions-date-divider__date">Вторник, 8 декабря')
-    expect(html).toContain('transactions-date-divider__total is-income">79,88 ₽')
+    expect(html).toContain('transactions-date-divider__total is-income">9,88 ₽')
     expect(html.match(/transactions-date-divider__total/g)).toHaveLength(1)
     expect(html).toContain('Без даты')
+    fixture.changeAccount?.({ detail: { value: 'b' } })
+    expect(readable(render(statement))).toContain('transactions-date-divider__total is-income">70 ₽')
+    fixture.changeAccount?.({ detail: { value: '' } })
+    expect(readable(render(statement))).toContain('transactions-date-divider__total is-income">79,88 ₽')
   })
 
   it.each([
-    { signedAmount: undefined },
-    { currency: undefined },
-    { type: undefined },
-    { signedAmount: 20, reasons: ['sign_mismatch'] },
-  ])('omits the daily total when a selected amount is incomplete %#', (incomplete) => {
-    const row = { status: 'needs_clarification', selected: true, date: '2026-12-08', currency: 'RUB', reasons: [], matches: [] }
-    const html = render({ ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [
+    [{ signedAmount: undefined }, '100 ₽'],
+    [{ currency: undefined }, '100 ₽'],
+    [{ type: undefined }, '80 ₽'],
+    [{ signedAmount: 20, reasons: ['sign_mismatch'] }, '120 ₽'],
+  ])('shows the daily net of calculable movements with an incomplete row %#', (incomplete, total) => {
+    const row = { status: 'needs_clarification', selected: true, date: '2026-12-08', accountId: 'a', currency: 'RUB', reasons: [], matches: [] }
+    const html = readable(render({ ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [
       { ...row, position: 1, type: 'income', signedAmount: 100 },
       { ...row, position: 2, type: 'expense', signedAmount: -20, ...incomplete },
-    ] } })
+    ] } }))
     expect(html).toContain('transactions-date-divider__date">Вторник, 8 декабря')
-    expect(html).not.toContain('transactions-date-divider__total')
+    expect(html).toContain(`transactions-date-divider__total is-income">${total}`)
   })
 
   it('totals the recorded operations by day after the bank draft is applied', () => {
-    const row = { date: '2026-12-08', currency: 'RUB', selected: false, reasons: [], matches: [] }
+    const row = { date: '2026-12-08', accountId: 'a', currency: 'RUB', selected: false, reasons: [], matches: [] }
     const html = readable(render({ ...draft, status: 'applied', proposals: [], diagnostics: { schemaVersion: 1, rows: [
       { ...row, position: 1, type: 'expense', status: 'applied', signedAmount: -50 },
       { ...row, position: 2, type: 'income', status: 'skipped', signedAmount: 200 },
@@ -527,7 +541,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).not.toContain('+200 ₽')
   })
 
-  it('shows the mixed-currency daily total once every selected amount can be converted', () => {
+  it('updates the mixed-currency daily total as conversion becomes available', () => {
     fixture.trackRow = true
     const row = { status: 'selected', selected: true, date: '2026-12-08', reasons: [], matches: [] }
     const statement: TransactionDraft = { ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [
@@ -536,12 +550,48 @@ describe('Draft diagnostics and results', () => {
     ] } }
     render(statement)
     fixture.changeAccount?.({ detail: { value: '' } })
-    expect(render(statement)).not.toContain('transactions-date-divider__total')
+    expect(readable(render(statement))).toContain('transactions-date-divider__total is-income">210 ₽')
     const report = statement.diagnostics as { rows: { position: number }[] }
     const saved = report.rows.map(row => row.position === 2 ? { ...row, defaultCurrency: 'RUB', defaultCurrencyAmount: 120 } : row)
     expect(readable(render({ ...statement, diagnostics: { ...report, rows: saved } }))).toContain('transactions-date-divider__total is-income">90 ₽')
     fixture.currencyRates = [{ code: 'RUB', rateToUsd: 90 }]
     expect(readable(render(statement))).toContain('transactions-date-divider__total is-income">30 ₽')
+  })
+
+  it('recalculates the bank estimate on selection changes while keeping strict confirmation disabled', async () => {
+    const rows = [
+      { position: 1, description: 'Без даты', accountId: 'a', accountName: 'Карта', currency: 'RUB', type: 'expense',
+        signedAmount: -20, status: 'needs_clarification', selected: true, reasons: ['invalid_date'], matches: [] },
+      { position: 2, description: 'Без суммы', accountId: 'a', currency: 'RUB', type: 'expense', status: 'needs_clarification',
+        selected: true, reasons: ['invalid_amount'], matches: [] },
+    ]
+    const statement = { ...draft, bankRowsEditable: true, diagnostics: { schemaVersion: 1, rows } }
+    fixture.estimatedBalances = [{ accountId: 'a', accountName: 'Карта', currency: 'RUB', projected: '80' }]
+    const initial = readable(render(statement))
+    expect(initial).toMatch(/Прогноз<\/dt><dd[^>]*>80 RUB<\/dd>/)
+    expect(initial).toMatch(/Расходы<\/dt><dd[^>]*>20 RUB<\/dd>/)
+    expect(fixture.estimateVersion).toBe(2)
+    expect(fixture.queryEnabled).toBe(false)
+    expect(fixture.actions.get('Применить')).toBeUndefined()
+    const updated = { ...statement, version: 3, diagnostics: { schemaVersion: 1, rows: [{ ...rows[0], selected: false }, rows[1]] } }
+    fixture.bankEdit.mockResolvedValueOnce(updated)
+    fixture.checkboxes.get('Выбрать операцию: Без даты')?.({ detail: { checked: false }, target: { checked: false } })
+    await fixture.pendingMutation
+    expect(fixture.bankEdit).toHaveBeenCalledWith('package', 1, 2, { excluded: true })
+    fixture.estimatedBalances = []
+    expect(readable(render(updated))).toMatch(/Прогноз<\/dt><dd[^>]*>—<\/dd>/)
+    expect(fixture.estimateVersion).toBe(3)
+  })
+
+  it('uses strict validation when a previously excluded bank row has complete current fields', () => {
+    const statement = { ...draft, diagnostics: { schemaVersion: 1, rows: [{
+      position: 1, accountId: 'a', currency: 'RUB', signedAmount: 20, type: 'income', status: 'needs_clarification',
+      selected: true, reasons: ['legacy_exclusion_needs_decision'], matches: [],
+    }] } }
+    expect(readable(render(statement))).toMatch(/После импорта<\/dt><dd[^>]*>8 800 RUB<\/dd>/)
+    expect(fixture.queryEnabled).toBe(true)
+    expect(fixture.estimateVersion).toBeUndefined()
+    expect(fixture.actions.get('Применить')).toBeDefined()
   })
 
   it('marks a bank confirmation conflict on the linked row and keeps confirmation disabled', () => {
@@ -554,6 +604,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('Поступление. Операция с этой строки выписки уже учтена')
     expect(html).toContain('<button disabled="">Применить</button>')
     expect(fixture.actions.get('Отклонить')).toBeDefined()
+    expect(fixture.estimateVersion).toBe(2)
   })
 
   it('shows FIFO parts, both amounts, exchange rates, fees and the incomplete result', () => {
@@ -693,7 +744,7 @@ describe('Draft diagnostics and results', () => {
     [{ type: 'expense', signedAmount: undefined, reasons: ['invalid_amount'] }, '20 RUB'],
     [{ type: 'expense', signedAmount: -20, currency: 'AMD', reasons: ['account_currency_mismatch'] }, '20 RUB'],
     [{ type: 'expense', signedAmount: 20, reasons: ['sign_mismatch'] }, '20 RUB'],
-    [{ type: undefined, signedAmount: -20, reasons: ['invalid_type'] }, '—'],
+    [{ type: undefined, signedAmount: -20, reasons: ['invalid_type'] }, '20 RUB'],
   ])('keeps unverified amounts out of the summary for an incomplete row %#', (incomplete, income) => {
     const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: {
       schemaVersion: 1, rows: [
@@ -705,7 +756,7 @@ describe('Draft diagnostics and results', () => {
     } }
     fixture.currentAccounts = [{ id: 'a', balance: { totalNative: 1000 } }]
     const html = readable(render(statement))
-    expect(html).toMatch(/После импорта<\/dt><dd[^>]*>—<\/dd>/)
+    expect(html).toMatch(/Прогноз<\/dt><dd[^>]*>—<\/dd>/)
     expect(html).toMatch(/Расходы<\/dt><dd[^>]*>—<\/dd>/)
     expect(html).toMatch(new RegExp(`Доходы</dt><dd[^>]*>${income}</dd>`))
     expect(fixture.queryEnabled).toBe(false)

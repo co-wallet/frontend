@@ -71,14 +71,13 @@ function accountFlow({ facts, row }: BankDraftEntry, accountId: string) {
 
 function flowAmount(flows: ReturnType<typeof accountFlow>[], type: 'expense' | 'income', currency: string) {
   if (!currency) return '—'
-  let units = 0n
-  for (const flow of flows) {
-    if (!flow.type) return '—'
-    if (flow.type !== type) continue
-    if (flow.currency !== currency || flow.amount == null || flow.invalid) return '—'
-    units += draftMoneyUnits(Math.abs(flow.amount))
-  }
-  return draftMoneyFromUnits(units, currency)
+  const relevant = flows.filter(flow => !flow.type || flow.type === type)
+  const knownUnits = relevant.flatMap(flow => {
+    if (!flow.type || flow.currency !== currency || flow.amount == null || flow.invalid) return []
+    return [draftMoneyUnits(Math.abs(flow.amount))]
+  })
+  if (!knownUnits.length && relevant.length) return '—'
+  return draftMoneyFromUnits(knownUnits.reduce((sum, units) => sum + units, 0n), currency)
 }
 
 function useAccountForecast(account: DraftAccount, balances: TransactionDraftBalance[], userId: string, hasSelectedRows: boolean) {
@@ -89,14 +88,14 @@ function useAccountForecast(account: DraftAccount, balances: TransactionDraftBal
   return { currency: current?.currency ?? account.currency ?? '', amount: current?.balance?.totalNative }
 }
 
-export function BankDraftAccountSummary({ account, entries, balances, userId }: {
-  account: DraftAccount; entries: BankDraftEntry[]; balances: TransactionDraftBalance[]; userId: string;
+export function BankDraftAccountSummary({ account, entries, balances, userId, estimated }: {
+  account: DraftAccount; entries: BankDraftEntry[]; balances: TransactionDraftBalance[]; userId: string; estimated: boolean;
 }) {
   const selected = entries.filter(({ row }) => bankRowSelected(row))
   const { currency, amount } = useAccountForecast(account, balances, userId, selected.length > 0)
   const flows = selected.map(entry => accountFlow(entry, account.id))
   return <SummaryStripValues label={`Сводка · ${account.name ?? 'Счёт'}`} items={[
-    { kind: 'balance', label: 'После импорта', amount: amount == null ? '—' : draftMoney(amount, currency) },
+    { kind: 'balance', label: estimated ? 'Прогноз' : 'После импорта', amount: amount == null ? '—' : draftMoney(amount, currency) },
     { kind: 'expense', label: 'Расходы', amount: flowAmount(flows, 'expense', currency) },
     { kind: 'income', label: 'Доходы', amount: flowAmount(flows, 'income', currency) },
   ]} />
