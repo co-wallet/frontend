@@ -81,10 +81,9 @@ function BankRowContent({ entry, display, category, conflict, selectable, review
   return <div className={`bank-draft__row${matchButton ? ' bank-draft__row--saved-match' : ''}${highlighted ? ' bank-draft__row--review' : ''}`}>
     {selectable && <BankRowCheckbox row={row} title={fields.title} review={review} />}
     <TransactionListItem {...fields} category={category} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}
-      amountDetails={incoming ? undefined : <TransferCredit facts={facts} />}>
+      beforeAmount={matchButton} amountDetails={incoming ? undefined : <TransferCredit facts={facts} />}>
       {!!tags.length && <p className="transaction-item__tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</p>}
     </TransactionListItem>
-    {matchButton}
   </div>
 }
 

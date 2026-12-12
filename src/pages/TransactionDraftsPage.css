@@ -159,11 +159,9 @@
   --color: var(--account-icon-color-purple);
   --padding-start: 0;
   --padding-end: 0;
-  flex: none;
-  align-self: center;
   min-width: 44px;
   min-height: 44px;
-  margin: 0 .25rem;
+  margin: 0;
 }
 
 .bank-draft__row--review {
@@ -267,5 +265,15 @@
   .bank-draft__row .transaction-item__label p {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 380px) {
+  .bank-draft__row .transaction-item > [slot="start"] {
+    margin-inline-end: .5rem;
+  }
+
+  .bank-draft__row .transaction-item__label {
+    margin-inline-end: .25rem;
   }
 }

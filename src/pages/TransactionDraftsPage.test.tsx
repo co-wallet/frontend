@@ -420,7 +420,7 @@ describe('Draft diagnostics and results', () => {
     const html = render(statement)
     const action = 'Сверить с операцией на счёте: Билет из выписки'
     expect(html.match(/bank-draft__row--saved-match/g)).toHaveLength(1)
-    expect(html).toContain(`aria-label="${action}"`)
+    expect(html).toContain(`slot="end" class="transaction-item__before-amount"><button aria-label="${action}"`)
     expect(html).not.toContain('>Точный дубль<')
     expect(html).not.toContain('Сохранённый билет')
     fixture.actions.get(action)?.()
