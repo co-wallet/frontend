@@ -177,9 +177,10 @@
 }
 
 .bank-draft__selection ion-checkbox {
+  display: grid;
   width: auto;
   min-width: 2.75rem;
-  justify-content: center;
+  place-items: center;
 }
 
 .bank-draft__row .transaction-item {
