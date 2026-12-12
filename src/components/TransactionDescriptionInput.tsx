@@ -4,16 +4,19 @@ interface TransactionDescriptionInputProps {
   value: string
   onChange: (value: string) => void
   maxLength?: number
+  invalid?: boolean
 }
 
 export function TransactionDescriptionInput({
   value,
   onChange,
   maxLength,
+  invalid,
 }: TransactionDescriptionInputProps) {
   return (
     <IonItem>
       <IonInput
+        className={invalid ? 'ion-invalid ion-touched' : undefined}
         label="Описание"
         labelPlacement="stacked"
         type="text"

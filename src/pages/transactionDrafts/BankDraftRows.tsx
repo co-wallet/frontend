@@ -1,17 +1,16 @@
-import { IonButton, IonCheckbox, IonList } from '@ionic/react'
-import type { ReactNode } from 'react'
-import type { DraftConflictReason, TransactionDraft, TransactionDraftProposal } from '@/api/transactionDrafts'
-import type { Transaction, TransactionType } from '@/api/transactions'
+import { IonCheckbox, IonItemDivider, IonLabel, IonList } from '@ionic/react'
+import { useQuery } from '@tanstack/react-query'
+import type { DraftConflictReason, TransactionDraft } from '@/api/transactionDrafts'
+import { categoriesApi, type Category } from '@/api/categories'
 import { TransactionListItem } from '@/components/TransactionItem'
-import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
-import {
-  bankRowIsDuplicate, bankRowProposal, bankRowReasons, bankRowStatus, type BankDraftRow,
-} from './BankDraftReview'
+import { formatTransactionDate, TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
+import { bankRowFacts, bankRowProposal, bankRowReasons, bankRowSelected, bankRowStatus, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
 import { draftMoney } from './draftMoney'
 import type { useDraftReview } from './useDraftReview'
 
 type ReviewControls = ReturnType<typeof useDraftReview>
+type RowEntry = { row: BankDraftRow; facts: ReturnType<typeof bankRowFacts> }
 
 function signedMoney(amount?: number, currency = '') {
   if (amount == null) return
@@ -19,80 +18,80 @@ function signedMoney(amount?: number, currency = '') {
   return sign + draftMoney(Math.abs(amount), currency).trimEnd()
 }
 
-function rowAmount(row: BankDraftRow, proposal?: TransactionDraftProposal) {
-  const transaction = proposal?.after
-  if (row.signedAmount != null) return signedMoney(row.signedAmount, row.currency ?? transaction?.currency)
-  if (transaction) return signedMoney(transaction.type === 'income' ? transaction.amount : -transaction.amount, transaction.currency)
+function rowDisplay({ row, facts }: RowEntry, category?: Category) {
+  const { type, description: text = '', accountName, toAccountName, tags = [], signedAmount, currency } = facts
+  const description = text.trim()
+  const categoryName = category?.name ?? facts.categoryName
+  const title = description || categoryName || (type && TRANSACTION_TYPE_LABELS[type]) || `Строка ${row.position}`
+  const accounts = [accountName, toAccountName].filter(Boolean).join(' → ')
+  const meta = [description && categoryName, accounts].filter(Boolean).join(' · ')
+  return { type, title, meta, amount: signedMoney(signedAmount, currency), tags }
 }
 
-function rowTitle(row: BankDraftRow, type?: TransactionType, description?: string | null) {
-  return row.description?.trim() || description?.trim() || (type && TRANSACTION_TYPE_LABELS[type]) || `Строка ${row.position}`
-}
-
-function rowMeta(row: BankDraftRow, transaction?: Transaction | null) {
-  const accounts = [row.accountName ?? transaction?.accountName, row.toAccountName ?? transaction?.toAccountName]
-  return [(row.date ?? transaction?.date)?.slice(0, 10), accounts.filter(Boolean).join(' → ')].filter(Boolean).join(' · ')
-}
-
-function rowDisplay(row: BankDraftRow, proposal?: TransactionDraftProposal) {
-  const transaction = proposal?.after
-  const type = row.type ?? transaction?.type
-  return { type, title: rowTitle(row, type, transaction?.description), meta: rowMeta(row, transaction), amount: rowAmount(row, proposal) }
-}
-
-function RowNotes({ row, conflict }: { row: BankDraftRow; conflict?: string }) {
-  const status = bankRowStatus(row)
-  const reasons = bankRowReasons(row)
-  return <div className="bank-draft__notes">
-    {status && <strong className={`bank-draft__status bank-draft__status--${row.status}`}>{status}</strong>}
-    {!!reasons.length && <span>{reasons.join(' · ')}</span>}
-    {conflict && <span className="transaction-drafts__conflict">{conflict}</span>}
-  </div>
-}
-
-function RowDetails({ row, display }: { row: BankDraftRow; display: ReturnType<typeof rowDisplay> }) {
+function RowDetails({ row, title, meta, amount, conflict }: {
+  row: BankDraftRow; title: string; meta: string; amount?: string; conflict?: string;
+}) {
+  const notes = [bankRowStatus(row), ...bankRowReasons(row), conflict].filter(Boolean)
   return <div className="bank-draft__details">
-    <strong>{display.title}</strong>
-    <p>{[display.meta, display.amount].filter(Boolean).join(' · ')}</p>
-    <RowNotes row={row} />
+    <strong>{title}</strong>
+    <p>{[meta, amount].filter(Boolean).join(' · ')}</p>
+    {!!notes.length && <p>{notes.join(' · ')}</p>}
     {row.screenshotId && <p>Снимок {row.screenshotId}{row.screenshotRow && ` · Строка выписки ${row.screenshotRow}`}</p>}
   </div>
 }
 
-function RowCheckbox({ proposal, title, review }: {
-  proposal: TransactionDraftProposal; title: string; review: ReviewControls;
-}) {
-  return <IonCheckbox aria-label={`Выбрать операцию: ${title}`} checked={review.chosenIds.includes(proposal.id)}
-    disabled={review.busy} onIonChange={event => review.toggle(proposal.id, event.detail.checked)} />
-}
-
-function BankRow({ row, draft, review, userId, conflictTitles }: Omit<BankDraftRowsProps, 'rows'> & { row: BankDraftRow }) {
-  const proposal = bankRowProposal(row, draft.proposals)
-  const display = rowDisplay(row, proposal)
-  const open = draft.status === 'draft'
-  const reason = proposal && (review.conflicts.get(proposal.id) ?? proposal.conflict)
-  const conflict = reason && conflictTitles[reason]
-  return <DraftRowActions row={row} proposal={proposal} bankEditable={!!draft.bankRowsEditable} readOnly={!open}
-    userId={userId} busy={review.busy} save={review.saveRow} details={<RowDetails row={row} display={display} />}>
-    {actions => <BankRowLayout row={row} display={display} conflict={conflict} busy={review.busy}
-      checkbox={open && proposal?.status === 'pending' && <RowCheckbox proposal={proposal} title={display.title} review={review} />}
-      {...actions} />}
-  </DraftRowActions>
-}
-
-function BankRowLayout({ row, display, conflict, busy, checkbox, open, restore, restoreLabel = 'Вернуть' }: {
-  row: BankDraftRow; display: ReturnType<typeof rowDisplay>; conflict?: string; busy: boolean;
-  checkbox: ReactNode; open: () => void; restore?: () => void; restoreLabel?: string;
-}) {
-  const description = [display.title, display.meta, display.amount, bankRowStatus(row), ...bankRowReasons(row), conflict]
-  return <div className="bank-draft__row">
-    <div className="bank-draft__selection">{checkbox}</div>
-    <TransactionListItem {...display} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}>
-      <RowNotes row={row} conflict={conflict} />
-    </TransactionListItem>
-    {restore && <IonButton className="bank-draft__restore" fill="clear" size="small" disabled={busy}
-      aria-label={`${restoreLabel}: ${display.title}`} onClick={restore}>{restoreLabel}</IonButton>}
+function BankRowCheckbox({ row, title, review }: { row: BankDraftRow; title: string; review: ReviewControls }) {
+  const selected = bankRowSelected(row)
+  return <div className="bank-draft__selection">
+    <IonCheckbox aria-label={`Выбрать операцию: ${title}`} checked={selected} disabled={review.busy}
+      onIonChange={event => {
+        const checked = event.detail.checked
+        event.target.checked = selected
+        void review.saveRow({ position: row.position, change: { excluded: !checked } }).catch(() => undefined)
+      }} />
   </div>
+}
+
+function TransferCredit({ facts: { toCurrency, toAmount, currency } }: Pick<RowEntry, 'facts'>) {
+  if (!toCurrency || toCurrency === currency || toAmount == null) return null
+  return <span className="transaction-item__amount-meta">{draftMoney(toAmount, toCurrency)}</span>
+}
+
+function BankRowContent({ entry, display, category, conflict, selectable, review, open }: {
+  entry: RowEntry; display: ReturnType<typeof rowDisplay>; category?: Category; conflict?: string; selectable: boolean;
+  review: ReviewControls; open?: () => void;
+}) {
+  const { row, facts } = entry
+  const { tags, ...fields } = display
+  const description = [fields.title, fields.meta, fields.amount, ...tags.map(tag => `#${tag}`), bankRowStatus(row), conflict]
+  const highlighted = open && (row.status === 'needs_clarification' || conflict)
+  return <div className={`bank-draft__row${highlighted ? ' bank-draft__row--review' : ''}`}>
+    {selectable && <BankRowCheckbox row={row} title={fields.title} review={review} />}
+    <TransactionListItem {...fields} category={category} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}
+      amountDetails={<TransferCredit facts={facts} />}>
+      {!!tags.length && <p className="transaction-item__tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</p>}
+    </TransactionListItem>
+  </div>
+}
+
+function BankRow({ entry, draft, review, userId, conflictTitles, categories }: Omit<BankDraftRowsProps, 'rows'> & {
+  entry: RowEntry; categories: Map<string, Category>;
+}) {
+  const { row, facts } = entry
+  const proposal = bankRowProposal(row, draft.proposals)
+  const category = categories.get(facts.categoryId ?? '')
+  const display = rowDisplay(entry, category)
+  const reason = review.conflicts.get(row.position) ?? (proposal && (review.conflicts.get(proposal.id) ?? proposal.conflict))
+  const conflict = reason && conflictTitles[reason]
+  const selectable = !!draft.bankRowsEditable && reason !== 'access_changed'
+  const content = { entry, display, category, conflict, selectable, review }
+
+  if (draft.status !== 'draft') return <BankRowContent {...content} selectable={false} />
+  return <DraftRowActions row={row} proposal={proposal} bankEditable={selectable} readOnly={reason === 'access_changed'}
+    userId={userId} busy={review.busy} save={review.saveRow}
+    details={<RowDetails row={row} {...display} conflict={conflict} />}>
+    {({ open }) => <BankRowContent {...content} open={open} />}
+  </DraftRowActions>
 }
 
 interface BankDraftRowsProps {
@@ -103,17 +102,30 @@ interface BankDraftRowsProps {
   conflictTitles: Record<DraftConflictReason, string>
 }
 
+function groupsByDate(rows: BankDraftRow[], draft: TransactionDraft) {
+  const groups = new Map<string, RowEntry[]>()
+  for (const row of rows) {
+    const facts = bankRowFacts(row, bankRowProposal(row, draft.proposals)?.after)
+    const date = facts.date?.slice(0, 10) ?? ''
+    const group = groups.get(date) ?? []
+    group.push({ row, facts })
+    groups.set(date, group)
+  }
+  return [...groups.keys()].sort().reverse().map(date => ({ date, items: groups.get(date)! }))
+}
+
 export function BankDraftRows({ rows, ...props }: BankDraftRowsProps) {
-  const duplicates = rows.filter(bankRowIsDuplicate)
-  return <>
-    <IonList className="bank-draft__list" aria-label="Операции пакета">
-      {rows.filter(row => !bankRowIsDuplicate(row)).map(row => <BankRow key={row.position} row={row} {...props} />)}
-    </IonList>
-    {!!duplicates.length && <details className="bank-draft__disclosure">
-      <summary>Дубли ({duplicates.length})</summary>
-      <IonList className="bank-draft__list" aria-label="Дубли">
-        {duplicates.map(row => <BankRow key={row.position} row={row} {...props} />)}
-      </IonList>
-    </details>}
-  </>
+  const expenses = useQuery({ queryKey: ['categories', 'expense'], queryFn: () => categoriesApi.list('expense') })
+  const income = useQuery({ queryKey: ['categories', 'income'], queryFn: () => categoriesApi.list('income') })
+  const categories = new Map([...(expenses.data ?? []), ...(income.data ?? [])].map(category => [category.id, category]))
+  const shown = props.draft.status === 'applied' ? rows.filter(row => row.status === 'applied') : rows
+
+  return <IonList className="bank-draft__list" aria-label="Операции пакета">
+    {groupsByDate(shown, props.draft).flatMap(({ date, items }) => [
+      <IonItemDivider key={date} sticky className="transactions-date-divider">
+        <IonLabel role="heading" aria-level={2}>{date ? formatTransactionDate(date) : 'Без даты'}</IonLabel>
+      </IonItemDivider>,
+      ...items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} />),
+    ])}
+  </IonList>
 }

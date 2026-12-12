@@ -4,7 +4,7 @@ import type { BankDraftRowEdit, BankRowChange, ProposalChange, TransactionDraftP
 import type { Transaction } from '@/api/transactions'
 import { AppContent } from '@/components/layout/AppContent'
 import { BankDraftEditor } from './BankDraftEditor'
-import { bankRowIsDuplicate, type BankDraftRow } from './BankDraftReview'
+import { bankRowSelected, type BankDraftRow } from './BankDraftReview'
 
 export type DraftRowChange = { position: number; change: BankRowChange } | { proposalId: string; change: ProposalChange }
 type ActionTarget = { position: number } | { proposalId: string }
@@ -12,11 +12,11 @@ type AvailableActions = ActionTarget & { canEdit: boolean; canExclude: boolean; 
 
 function statementActions(row: BankDraftRow): AvailableActions | undefined {
   if (row.status === 'applied') return undefined
-  const excluded = row.status === 'excluded'
-  const requiresDecision = bankRowIsDuplicate(row) || row.reasons.includes('legacy_exclusion_needs_decision')
+  const selected = bankRowSelected(row)
+  const requiresDecision = row.reasons.includes('legacy_exclusion_needs_decision')
   return {
-    position: row.position, canEdit: true, canExclude: !excluded, canRestore: excluded || requiresDecision,
-    restoreLabel: requiresDecision ? 'Восстановить' : undefined,
+    position: row.position, canEdit: true, canExclude: selected, canRestore: !selected || requiresDecision,
+    restoreLabel: 'Включить в черновик',
   }
 }
 
@@ -39,7 +39,7 @@ type DraftRowActionProps = {
   save: (request: DraftRowChange) => Promise<unknown>;
   readOnly?: boolean;
   details?: ReactNode;
-  children?: (controls: { open: () => void; restore?: () => void; restoreLabel?: string }) => ReactNode;
+  children?: (controls: { open: () => void }) => ReactNode;
 }
 
 function existenceChange(target: AvailableActions, excluded: boolean): DraftRowChange {
@@ -49,10 +49,12 @@ function existenceChange(target: AvailableActions, excluded: boolean): DraftRowC
 
 function correction(target: AvailableActions, value: BankDraftRowEdit, old?: Transaction | null): DraftRowChange {
   if ('position' in target) return { position: target.position, change: { row: value } }
-  const { accountId, toAccountId, toAmount, type, signedAmount, currency, date, description } = value
+  const { accountId, toAccountId, toAmount, type, signedAmount, currency, date, description, categoryId, tags,
+    defaultCurrency, defaultCurrencyAmount, shares } = value
   return { proposalId: target.proposalId, change: { create: {
     accountId, toAccountId, toAmount, type, amount: Math.abs(signedAmount), currency, date: `${date}T00:00:00Z`, description,
-    categoryId: type === old?.type ? old.categoryId : undefined, tags: old?.tags.map(tag => tag.name),
+    categoryId: categoryId === undefined && type === old?.type ? old.categoryId : categoryId,
+    tags: tags ?? old?.tags.map(tag => tag.name), defaultCurrency, defaultCurrencyAmount, shares,
   } } }
 }
 
@@ -67,9 +69,7 @@ export function DraftRowActions(props: DraftRowActionProps) {
   }
 
   return <>
-    {children ? children({
-      open, restore: target?.canRestore ? () => change(false) : undefined, restoreLabel: target?.restoreLabel,
-    }) : target && <div className="transaction-drafts__actions">
+    {children ? children({ open }) : target && <div className="transaction-drafts__actions">
       <RowButtons target={target} busy={busy} edit={open} change={change} />
     </div>}
     {dialog.request && <RowDialog dialog={dialog} row={row} proposal={proposal} busy={busy} userId={userId}
@@ -122,7 +122,7 @@ function RowDialog({ dialog, row, proposal, busy, userId, details, showDecisions
   </IonModal>
   return <BankDraftEditor row={row} tx={proposal?.after} userId={userId} saving={busy} error={error} open={open}
     close={close} dismiss={dismiss} save={value => void submit(correction(target, value, proposal?.after))}
-    details={details} actions={showDecisions && <div className="transaction-drafts__actions">
+    details={row?.matches.length ? details : undefined} actions={showDecisions && <div className="transaction-drafts__actions">
       <RowButtons target={target} busy={busy} change={excluded => void submit(existenceChange(target, excluded))} />
     </div>} />
 }
@@ -131,6 +131,8 @@ function RowButtons({ target, busy, edit, change }: { target: AvailableActions; 
   return <>
     {edit && target.canEdit && <IonButton fill="clear" size="small" disabled={busy} onClick={edit}>Исправить</IonButton>}
     {target.canRestore && <IonButton fill="clear" size="small" disabled={busy} onClick={() => change(false)}>{target.restoreLabel ?? 'Вернуть'}</IonButton>}
-    {target.canExclude && <IonButton fill="clear" size="small" color="danger" disabled={busy} onClick={() => change(true)}>Исключить</IonButton>}
+    {target.canExclude && <IonButton fill="clear" size="small" color="danger" disabled={busy} onClick={() => change(true)}>
+      {'position' in target ? 'Исключить из черновика' : 'Исключить'}
+    </IonButton>}
   </>
 }

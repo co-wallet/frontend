@@ -4,10 +4,11 @@ import type { CreateTransactionDto, Transaction, TransactionType } from './trans
 export interface TransactionDraftSummary {
   id: string
   source: string
-  status: 'draft' | 'applied'
+  status: 'draft' | 'applied' | 'rejected'
   createdAt: string
   version: number
   appliedAt?: string | null
+  rejectedAt?: string | null
 }
 
 export type DraftConflictReason = 'access_changed' | 'stale_transaction' | 'invalid_proposal' | 'not_pending' | 'stale_cost_basis' | 'cost_history_busy' | 'bank_duplicate'
@@ -39,6 +40,12 @@ export interface BankDraftRowEdit {
   toAccountId?: string
   toCurrency?: string
   toAmount?: number
+  categoryId?: string | null
+  tags?: string[]
+  exchangeRate?: number
+  defaultCurrency?: string
+  defaultCurrencyAmount?: number
+  shares?: CreateTransactionDto['shares']
   includePossibleDuplicate?: boolean
 }
 
@@ -48,7 +55,7 @@ export type BankRowChange = { row: BankDraftRowEdit } | { excluded: boolean }
 
 export interface TransactionDraftSelection {
   version: number
-  proposalIds: string[]
+  proposalIds?: string[]
 }
 
 export interface TransactionDraftBalance {
@@ -59,11 +66,17 @@ export interface TransactionDraftBalance {
 }
 
 export const transactionDraftsPath = '/transaction-draft-packages'
+export const transactionDraftHistoryPath = '/transaction-draft-history'
 const packagePath = (id: string) => `${transactionDraftsPath}/${encodeURIComponent(id)}`
 
+async function postDraftAction(id: string, action: 'confirm' | 'reject' | 'refresh-expense-cost', selection: TransactionDraftSelection) {
+  const { data } = await apiClient.post<TransactionDraft>(`${packagePath(id)}/${action}`, selection)
+  return data
+}
+
 export const transactionDraftsApi = {
-  async list(page: number, signal?: AbortSignal) {
-    const { data } = await apiClient.get<TransactionDraftSummary[]>(transactionDraftsPath, { params: { page }, signal })
+  async list(page: number, signal?: AbortSignal, view: 'active' | 'history' = 'active') {
+    const { data } = await apiClient.get<TransactionDraftSummary[]>(transactionDraftsPath, { params: { page, view }, signal })
     return data
   },
   async get(id: string, signal?: AbortSignal) {
@@ -74,10 +87,8 @@ export const transactionDraftsApi = {
     const { data } = await apiClient.post<TransactionDraftBalance[]>(`${packagePath(id)}/balance-preview`, selection, { signal })
     return data
   },
-  async confirm(id: string, selection: TransactionDraftSelection) {
-    const { data } = await apiClient.post<TransactionDraft>(`${packagePath(id)}/confirm`, selection)
-    return data
-  },
+  confirm: (id: string, selection: TransactionDraftSelection) => postDraftAction(id, 'confirm', selection),
+  reject: (id: string, version: number) => postDraftAction(id, 'reject', { version }),
   async editProposal(id: string, proposalId: string, edit: ProposalChange & { version: number }) {
     const { data } = await apiClient.patch<TransactionDraft>(`${packagePath(id)}/proposals/${encodeURIComponent(proposalId)}`, edit)
     return data
@@ -86,8 +97,5 @@ export const transactionDraftsApi = {
     const { data } = await apiClient.patch<TransactionDraft>(`${packagePath(id)}/bank-rows/${position}`, { version, ...change })
     return data
   },
-  async refreshExpenseCost(id: string, version: number) {
-    const { data } = await apiClient.post<TransactionDraft>(`${packagePath(id)}/refresh-expense-cost`, { version })
-    return data
-  },
+  refreshExpenseCost: (id: string, version: number) => postDraftAction(id, 'refresh-expense-cost', { version }),
 }

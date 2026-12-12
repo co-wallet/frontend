@@ -47,7 +47,7 @@ export function EntityFormError({ children }: { children?: ReactNode }) {
   return children ? <IonText color="danger"><p className="entity-form-error" role="alert">{children}</p></IonText> : null
 }
 
-export function EntityFormPicker({ label, value, icon, secondaryValue, accessibleValue = value, isOpen, onOpen }: {
+export function EntityFormPicker({ label, value, icon, secondaryValue, accessibleValue = value, isOpen, onOpen, invalid }: {
   label: string
   value: string
   icon?: ReactNode
@@ -55,10 +55,12 @@ export function EntityFormPicker({ label, value, icon, secondaryValue, accessibl
   accessibleValue?: string
   isOpen: boolean
   onOpen: () => void
+  invalid?: boolean
 }) {
   return (
     <IonItem key={accessibleValue} button detail={false} className="entity-form-picker"
-      aria-label={`${label}: ${accessibleValue}`} aria-haspopup="dialog" aria-expanded={isOpen} onClick={onOpen}>
+      aria-label={`${label}: ${accessibleValue}${invalid ? ', проверьте поле' : ''}`} aria-invalid={invalid || undefined}
+      aria-haspopup="dialog" aria-expanded={isOpen} onClick={onOpen}>
       <IonLabel>{label}</IonLabel>
       <div slot="end" className="entity-form-picker__value">
         {icon}

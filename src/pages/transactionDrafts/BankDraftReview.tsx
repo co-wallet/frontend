@@ -1,17 +1,18 @@
 import type { TransactionDraft, TransactionDraftProposal } from '@/api/transactionDrafts'
-import type { TransactionType } from '@/api/transactions'
+import type { Transaction, TransactionType } from '@/api/transactions'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { draftMoney } from './draftMoney'
 
 export const bankDraftSource = 'bank_import'
 
-type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded' | 'applied'
+type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded' | 'applied' | 'skipped'
 interface Match { kind: string; reason: string; position?: number }
 
 export interface BankDraftRow {
   position: number
   proposalPosition?: number
   status: BankRowStatus
+  selected?: boolean | null
   reasons: string[]
   matches: Match[]
   description?: string
@@ -27,6 +28,13 @@ export interface BankDraftRow {
   toAccountName?: string
   toCurrency?: string
   toAmount?: number
+  categoryId?: string
+  categoryName?: string | null
+  tags?: string[]
+  exchangeRate?: number
+  defaultCurrency?: string
+  defaultCurrencyAmount?: number
+  shares?: { userId: string; amount: number }[]
 }
 
 type GroupType = TransactionType | 'transfer_credit'
@@ -44,7 +52,7 @@ export interface BankReport { schemaVersion: number; rows: BankDraftRow[]; total
 
 const statusTitles: Record<BankRowStatus, string> = {
   selected: 'Новая операция', needs_clarification: 'Нужно уточнить', possible_duplicate: 'Возможный дубль',
-  already_accounted: 'Точный дубль', excluded: 'Исключено', applied: 'Применено',
+  already_accounted: 'Точный дубль', excluded: 'Исключено', applied: 'Применено', skipped: 'Пропущено',
 }
 
 const reasonTitles: Record<string, string> = {
@@ -81,8 +89,26 @@ export function bankRowProposal(row: BankDraftRow, proposals: TransactionDraftPr
   return proposals[(row.proposalPosition ?? 0) - 1]
 }
 
-export function bankRowIsDuplicate(row: BankDraftRow) {
-  return row.status === 'already_accounted' || row.status === 'possible_duplicate'
+function transactionFacts(tx: Transaction): Partial<BankDraftRow> {
+  const { accountId, accountName, toAccountName, type, date, currency, amount, toCurrency, categoryName, shares = [], tags = [] } = tx
+  return {
+    accountId, accountName, toAccountName, type, date, currency, toCurrency, categoryName,
+    description: tx.description ?? undefined, toAccountId: tx.toAccountId ?? undefined, toAmount: tx.toAmount ?? undefined,
+    signedAmount: type === 'income' ? amount : -amount, categoryId: tx.categoryId ?? undefined,
+    tags: tags.map(tag => tag.name), shares: shares.filter(share => share.isCustom),
+    exchangeRate: tx.exchangeRate ?? undefined, defaultCurrency: tx.defaultCurrency ?? undefined,
+    defaultCurrencyAmount: tx.defaultCurrencyAmount ?? undefined,
+  }
+}
+
+export function bankRowFacts(row?: BankDraftRow, tx?: Transaction | null): Partial<BankDraftRow> {
+  return { ...(tx && transactionFacts(tx)), ...row }
+}
+
+const initiallySelected = new Set<BankRowStatus>(['selected', 'needs_clarification', 'possible_duplicate'])
+
+export function bankRowSelected(row: BankDraftRow) {
+  return row.selected ?? initiallySelected.has(row.status)
 }
 
 function groupTitle({ currency, type }: Partial<BankGroup>) {

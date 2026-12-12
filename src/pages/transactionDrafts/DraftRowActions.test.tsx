@@ -108,15 +108,15 @@ it('limits editing to eligible rows and allows rejected proposals to be restored
   })).not.toContain('Исправить')
 })
 
-it.each([
-  { status: 'already_accounted' as const, reasons: ['exact_duplicate'] },
-  { status: 'possible_duplicate' as const, reasons: ['review_possible_duplicate'] },
-  { status: 'needs_clarification' as const, reasons: ['legacy_exclusion_needs_decision'] },
-])('lets the reviewer restore or explicitly skip a $status row', ({ status, reasons }) => {
-  expect(render({ bankEditable: true, proposal: undefined, row: { position: 3, status, reasons, matches: [] } }))
-    .toContain('Восстановить')
-  fixture.buttons.get('Восстановить')?.()
-  fixture.buttons.get('Исключить')?.()
+it('lets the reviewer include an exact duplicate and explicitly exclude a selected legacy row', () => {
+  expect(render({ bankEditable: true, proposal: undefined, row: {
+    position: 3, status: 'already_accounted', reasons: ['exact_duplicate'], matches: [],
+  } })).toContain('Включить в черновик')
+  fixture.buttons.get('Включить в черновик')?.()
+  expect(render({ bankEditable: true, proposal: undefined, row: {
+    position: 3, status: 'needs_clarification', reasons: ['legacy_exclusion_needs_decision'], matches: [],
+  } })).toContain('Исключить из черновика')
+  fixture.buttons.get('Исключить из черновика')?.()
   expect(fixture.save).toHaveBeenNthCalledWith(1, { position: 3, change: { excluded: false } })
   expect(fixture.save).toHaveBeenNthCalledWith(2, { position: 3, change: { excluded: true } })
 })
