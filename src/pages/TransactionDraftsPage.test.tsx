@@ -391,10 +391,11 @@ describe('Draft diagnostics and results', () => {
     const html = render(statement)
     expect(html).toContain('Выбрано 1 из 3')
     expect(html).toMatch(/Точная копия.*Снятая строка.*Без даты.*Неразобранная покупка/)
+    expect(html).not.toContain('Завершите проверку выбранных операций или снимите с них выбор.')
     expect(html).toContain('aria-label="Неразобранная покупка. Нужно уточнить"')
     expect(html).not.toContain('>Проверьте дату<')
     expect(fixture.selection).toEqual({ version: 2 })
-    expect(fixture.actions.get('Применить выбранное')).toBeUndefined()
+    expect(fixture.actions.get('Применить')).toBeUndefined()
     const report = statement.diagnostics as { rows: Array<Record<string, unknown>> }
     const updated = render({ ...statement, version: 3, diagnostics: { ...report, rows: [
       { ...report.rows[0], status: 'selected', date: '2026-12-13' }, ...report.rows.slice(1),
@@ -402,7 +403,7 @@ describe('Draft diagnostics and results', () => {
     expect(updated).toMatch(/Неразобранная покупка.*Точная копия.*Снятая строка/)
     expect(updated).not.toContain('>Без даты<')
     expect(updated).not.toContain('bank-draft__row--review')
-    expect(fixture.actions.get('Применить выбранное')).toBeDefined()
+    expect(fixture.actions.get('Применить')).toBeDefined()
   })
 
   it.each([
@@ -489,7 +490,8 @@ describe('Draft diagnostics and results', () => {
       { position: 1, proposalPosition: 1, status: 'selected', description: 'Поступление', reasons: [], matches: [] },
     ] } })
     expect(html).toContain('Поступление. Операция с этой строки выписки уже учтена')
-    expect(html).toContain('<button disabled="">Применить выбранное</button>')
+    expect(html).toContain('<button disabled="">Применить</button>')
+    expect(fixture.actions.get('Отклонить')).toBeDefined()
   })
 
   it('shows FIFO parts, both amounts, exchange rates, fees and the incomplete result', () => {
@@ -680,7 +682,7 @@ describe('Draft diagnostics and results', () => {
     expect(second).toContain('Выбрать операцию: Поступление')
     expect(second).toContain('+350 AMD')
     expect(second).toMatch(/Доходы<\/dt><dd[^>]*>550 AMD<\/dd>/)
-    expect(second).toContain('Выбрано 4 из 4')
+    expect(second).toContain('<strong>Выбрано 4 из 4</strong>')
     expect(fixture.selection).toEqual({ version: 2 })
     expect(fixture.edited).not.toHaveBeenCalled()
     const report = statement.diagnostics as { rows: { position: number; selected: boolean }[] }
@@ -729,7 +731,7 @@ describe('Draft diagnostics and results', () => {
     expect(invalidSource).toMatch(/Доходы<\/dt><dd[^>]*>—<\/dd>/)
   })
 
-  it('opens a disputed row, saves its correction, and uses current versions to exclude and restore it', async () => {
+  it('saves corrections in the editor and changes the selection only from the list', async () => {
     const statement = (status: string, reasons: string[], version: number): TransactionDraft => ({
       ...draft, bankRowsEditable: true, proposals: [], version, diagnostics: {
         schemaVersion: 1, rows: [{ position: 3, date: '2026-12-02', status, reasons, matches: [] }], totals: [], reconciliation: [],
@@ -742,7 +744,9 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('2 декабря')
     expect(html).not.toContain('Итоги выписки по валютам')
     fixture.rowActions[0]()
-    expect(render(disputed)).toContain('role="dialog" data-open="true"')
+    const editor = render(disputed)
+    expect(editor).toContain('role="dialog" data-open="true"')
+    expect(editor).not.toContain('Исключить из черновика')
     const correction: BankDraftRowEdit = {
       accountId: 'card', currency: 'RUB', type: 'expense', date: '2026-12-03',
       signedAmount: -100, description: 'Уточнено',
@@ -752,22 +756,20 @@ describe('Draft diagnostics and results', () => {
     await Promise.resolve()
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 6, { row: correction })
     expect(render(disputed)).toContain('role="dialog" data-open="false"')
-    fixture.rowActions[0]()
-    render(disputed)
-    fixture.actions.get('Исключить из черновика')?.()
+    fixture.checkboxes.get('Выбрать операцию: Строка 3')?.({ detail: { checked: false }, target: { checked: false } })
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 6, { excluded: true })
     await fixture.pendingMutation
     fixture.rowState = []
     render(statement('excluded', ['excluded_by_user'], 7))
-    fixture.rowActions[0]()
-    expect(render(statement('excluded', ['excluded_by_user'], 7))).toContain('Включить в черновик')
-    fixture.actions.get('Включить в черновик')?.()
+    fixture.checkboxes.get('Выбрать операцию: Строка 3')?.({ detail: { checked: true }, target: { checked: true } })
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 7, { excluded: false })
     const duplicate = statement('already_accounted', ['exact_duplicate'], 8)
     expect(render(duplicate)).toContain('Точный дубль')
     fixture.rowActions[0]()
-    expect(render(duplicate)).toContain('role="dialog" data-open="true"')
-    fixture.actions.get('Включить в черновик')?.()
+    const duplicateEditor = render(duplicate)
+    expect(duplicateEditor).toContain('role="dialog" data-open="true"')
+    expect(duplicateEditor).not.toContain('Включить в черновик')
+    fixture.checkboxes.get('Выбрать операцию: Строка 3')?.({ detail: { checked: true }, target: { checked: true } })
     expect(fixture.bankEdit).toHaveBeenLastCalledWith('package', 3, 8, { excluded: false })
     fixture.rowState = []
     const restored = render(statement('needs_clarification', ['invalid_date'], 9))
@@ -838,7 +840,10 @@ describe('Draft diagnostics and results', () => {
     const html = readable(renderToStaticMarkup(<TransactionDraftPage />))
     expect(html).toContain('Выбрано 1 из 3')
     expect(html).toContain('8 800 RUB')
-    fixture.actions.get('Применить выбранное')?.()
+    const actions = '<div class="bank-draft__toolbar-actions"><button>Применить</button><button>Отклонить</button></div>'
+    expect(html).toContain(actions)
+    expect(html.indexOf(actions)).toBeLessThan(html.indexOf('bank-draft__row'))
+    fixture.actions.get('Применить')?.()
     const dialog = fixture.alert.mock.calls[0][0]
     expect(dialog.message).toBe('Будет записано операций: 1 из 3. Черновик будет закрыт целиком.')
     dialog.buttons[1].handler()
@@ -868,7 +873,7 @@ describe('Draft diagnostics and results', () => {
     fixture.reject.mockResolvedValueOnce(rejected)
     fixture.runMutation = true
     renderToStaticMarkup(<TransactionDraftPage />)
-    fixture.actions.get('Отклонить черновик')?.()
+    fixture.actions.get('Отклонить')?.()
     expect(fixture.reject).not.toHaveBeenCalled()
     const dialog = fixture.alert.mock.calls[0][0]
     expect(dialog.message).toBe('Черновик будет закрыт без импорта операций.')
@@ -880,7 +885,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('Пакет отклонён')
     expect(html).toContain('Проезд')
     expect(html).not.toContain('bank-draft__row--review')
-    expect(html).not.toContain('Отклонить черновик')
+    expect(html).not.toContain('>Отклонить<')
     expect(html).not.toContain('Выбрать операцию')
     expect(fixture.rowActions).toEqual([])
   })
@@ -898,6 +903,23 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('role="dialog" data-open="true"')
     expect(html).toContain('Закрыть')
     expect(html).not.toContain('Исключить')
+    expect(fixture.saveRow).toBeUndefined()
+  })
+
+  it.each(['preview conflict', 'read-only package'] as const)('opens bank row details without an editor for a %s', (restriction) => {
+    fixture.trackRow = true
+    const canEdit = restriction === 'preview conflict'
+    if (canEdit) fixture.queryError = { isAxiosError: true, response: { status: 409, data: {
+      conflicts: [{ position: 1, reason: 'access_changed' }],
+    } } }
+    const proposals = canEdit ? [{ ...draft.proposals[0], after: { type: 'expense', description: 'Покупка', currency: 'RUB',
+      amount: 100, date: '2026-12-08' } as Transaction }] : []
+    const data: TransactionDraft = { ...draft, bankRowsEditable: canEdit, proposals, diagnostics: { schemaVersion: 1, rows: [{
+      position: 1, proposalPosition: canEdit ? 1 : undefined, status: 'selected', description: 'Покупка', reasons: [], matches: [],
+    }] } }
+    expect(render(data)).not.toContain('Выбрать операцию: Покупка')
+    fixture.rowActions[0]()
+    expect(render(data)).toContain('>Закрыть<')
     expect(fixture.saveRow).toBeUndefined()
   })
 

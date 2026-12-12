@@ -160,34 +160,27 @@ function BankDraftPackage({ draft, review, userId, report }: ReviewSectionProps 
     {multiple && <BankDraftAccountPicker accounts={accounts} account={account} onChange={setScope} />}
     {account && <BankDraftAccountSummary account={account} entries={accountEntries} userId={userId}
       balances={review.balances.isSuccess ? review.balances.data : []} />}
-    {open ? <BankDraftControls draft={draft} review={review} rowCount={entries.length} multiple={multiple} />
+    {open ? <BankDraftControls draft={draft} review={review} rowCount={entries.length} />
       : <CompletedBankDraft draft={draft} chosen={review.chosen} />}
     <BankDraftRows entries={visibleEntries} accountId={account?.id}
       draft={draft} review={review} userId={userId} conflictTitles={conflictTitles} />
-    {open && <BankDraftRejection review={review} />}
   </div>
 }
 
-function BankDraftControls({ draft, review, rowCount, multiple }: Omit<ReviewSectionProps, 'userId'> & {
-  rowCount: number; multiple: boolean;
+function BankDraftControls({ draft, review, rowCount }: Omit<ReviewSectionProps, 'userId'> & {
+  rowCount: number;
 }) {
   return <>
     <div className="bank-draft__toolbar">
-      <div role="status">
-        <strong>Выбрано {review.selectedCount} из {rowCount}{multiple && ' · весь пакет'}</strong>
-        {review.bankIncomplete && <p>Завершите проверку выбранных операций или снимите с них выбор.</p>}
+      <div role="status"><strong>Выбрано {review.selectedCount} из {rowCount}</strong></div>
+      <div className="bank-draft__toolbar-actions">
+        <ConfirmationAction review={review} label="Применить" />
+        <IonButton color="danger" fill="outline" disabled={review.busy} onClick={review.requestRejection}>Отклонить</IonButton>
       </div>
-      <ConfirmationAction review={review} />
     </div>
     {(review.balances.isError || review.confirm.isError) && <ConfirmationProblem review={review} />}
-    <ReviewProblems draft={draft} review={review} />
-  </>
-}
-
-function BankDraftRejection({ review }: { review: ReviewControls }) {
-  return <>
     {review.reject.isError && <DraftRetry message="Не удалось отклонить черновик. Загрузите актуальную версию" retry={review.refresh} />}
-    <IonButton color="danger" fill="clear" disabled={review.busy} onClick={review.requestRejection}>Отклонить черновик</IonButton>
+    <ReviewProblems draft={draft} review={review} />
   </>
 }
 
@@ -278,9 +271,9 @@ function DraftConfirmation({ review }: { review: ReviewControls }) {
   </section>
 }
 
-function ConfirmationAction({ review }: { review: ReviewControls }) {
+function ConfirmationAction({ review, label = 'Применить выбранное' }: { review: ReviewControls; label?: string }) {
   return <IonButton expand="block" disabled={!review.canConfirm} onClick={review.requestConfirmation}>
-    {review.confirm.isPending ? 'Применяем…' : 'Применить выбранное'}
+    {review.confirm.isPending ? 'Применяем…' : label}
   </IonButton>
 }
 

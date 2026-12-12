@@ -103,6 +103,7 @@
 }
 
 .bank-draft {
+  grid-template-columns: minmax(0, 1fr);
   gap: .5rem;
 }
 
@@ -116,23 +117,29 @@
 
 .bank-draft__toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: .25rem .75rem;
+  gap: .75rem;
   padding: .375rem .75rem;
   border: 1px solid var(--ion-color-step-200, var(--ion-border-color));
   border-radius: .625rem;
 }
 
-.bank-draft__toolbar p {
-  margin: .25rem 0 0;
-  color: var(--transaction-secondary-text);
-  font-size: .875rem;
+.bank-draft__toolbar strong {
+  white-space: nowrap;
 }
 
-.bank-draft__toolbar ion-button {
+.bank-draft__toolbar-actions {
+  display: flex;
+  flex: none;
+  gap: .375rem;
+}
+
+.bank-draft__toolbar-actions ion-button {
+  --padding-start: .625rem;
+  --padding-end: .625rem;
   min-height: 2.75rem;
+  margin: 0;
 }
 
 .bank-draft__list {
@@ -193,6 +200,24 @@
 @media (max-width: 480px) {
   .transaction-drafts:has(.bank-draft) .app-content-body {
     padding-inline: .625rem;
+  }
+
+  .bank-draft__toolbar {
+    padding-inline: .375rem;
+    gap: .25rem;
+    font-size: clamp(.6875rem, 3.4vw, .875rem);
+  }
+
+  .bank-draft__toolbar-actions {
+    gap: .25rem;
+  }
+
+  .bank-draft__toolbar-actions ion-button {
+    --padding-start: .3125rem;
+    --padding-end: .3125rem;
+    font-size: clamp(.6875rem, 3.2vw, .875rem);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .bank-draft__row .transaction-item__label h2,

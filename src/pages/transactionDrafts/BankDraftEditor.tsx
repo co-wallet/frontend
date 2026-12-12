@@ -203,10 +203,10 @@ function BankDraftFormFields({ data, status, values, update, reportingCurrency, 
   </>
 }
 
-export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error, actions, details }: {
+export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error, details }: {
   row?: BankDraftRow; tx?: Transaction | null; userId: string; saving: boolean; open: boolean; error?: string;
   close: () => void; dismiss: () => void; save: (value: BankDraftRowEdit) => void;
-  actions?: ReactNode; details?: ReactNode;
+  details?: ReactNode;
 }) {
   const [values, setValues] = useState(() => initialBankDraftForm(row, tx))
   const pendingTag = useRef('')
@@ -237,7 +237,6 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
           reportingCurrency={showReporting ? reportingCurrency : undefined} onPendingTag={value => { pendingTag.current = value }} />
       </form>
       {details}
-      {actions}
     </AppContent>
   </IonModal>
 }
