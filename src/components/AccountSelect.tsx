@@ -21,11 +21,13 @@ export function AccountSelect({
   accounts,
   value,
   onChange,
+  invalid,
 }: {
   label: string
   accounts: (Pick<Account, 'id' | 'name' | 'icon' | 'currency'> & Partial<Pick<Account, 'accessMode'>> & { ownerUsername?: string })[]
   value: string
   onChange: (accountId: string) => void
+  invalid?: boolean
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -49,7 +51,7 @@ export function AccountSelect({
       <EntityFormPicker label={label}
         value={selectedAccount ? `${selectedAccount.name} · ${selectedAccount.currency}` : 'Выберите счёт'}
         secondaryValue={selectedAccount?.ownerUsername ? `@${selectedAccount.ownerUsername}` : undefined}
-        accessibleValue={selectedName ?? 'не выбран'}
+        accessibleValue={selectedName ?? 'не выбран'} invalid={invalid}
         icon={selectedAccount && <AccountIcon value={selectedAccount.icon} size={24} />}
         isOpen={isOpen} onOpen={() => {
           setSearch('')

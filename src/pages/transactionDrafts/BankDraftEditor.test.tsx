@@ -7,9 +7,11 @@ import type { BankDraftRow } from './BankDraftReview'
 
 const fixture = vi.hoisted(() => ({
   state: undefined as unknown,
+  ref: { current: '' },
   handlers: new Map<string, (event: { detail: { value?: string; checked?: boolean } }) => void>(),
   pending: false,
   failed: false,
+  shared: false,
   submit: undefined as (() => void) | undefined,
   save: vi.fn(),
   dismiss: vi.fn(),
@@ -17,23 +19,39 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock('react', async importOriginal => {
   const react = await importOriginal<typeof import('react')>()
-  return { ...react, useState: (initial: () => unknown) => {
+  return { ...react, useRef: () => fixture.ref, useState: (initial: () => unknown) => {
     fixture.state ??= initial()
     return [fixture.state, (update: (current: unknown) => unknown) => { fixture.state = update(fixture.state) }]
   } }
 })
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: fixture.failed ? undefined : [
-    { id: 'rub', name: 'Карта', currency: 'RUB' }, { id: 'amd', name: 'Кошелёк', currency: 'AMD' },
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: fixture.failed ? undefined : {
+    categories: [{ id: 'food', name: 'Продукты' }],
+    'account-members': [{ userId: 'first', username: 'Аня', defaultShare: .6 }, { userId: 'second', username: 'Борис', defaultShare: .4 }],
+    currencies: [{ code: 'USD', rateToUsd: 1 }, { code: 'RUB', rateToUsd: 80 }],
+    accounts: [
+    { id: 'rub', name: 'Карта', currency: 'RUB', accessMode: fixture.shared ? 'shared' : 'personal' }, { id: 'amd', name: 'Кошелёк', currency: 'AMD' },
     { id: 'cash', name: 'Наличные', currency: 'RUB' },
-  ], isPending: fixture.pending, isError: fixture.failed }),
+  ] }[queryKey[0]], isPending: fixture.pending, isError: fixture.failed }),
 }))
 vi.mock('@/components/layout/AppContent', () => ({ AppContent: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
-vi.mock('@/components/AccountSelect', () => ({ AccountSelect: ({ label, value, onChange }: {
-  label: string; value: string; onChange: (id: string) => void;
+vi.mock('@/components/AccountSelect', () => ({ AccountSelect: ({ label, value, invalid, onChange }: {
+  label: string; value: string; invalid?: boolean; onChange: (id: string) => void;
 }) => {
   fixture.handlers.set(label, event => onChange(event.detail.value ?? ''))
-  return <div aria-label={label} data-selected={value} />
+  return <div aria-label={label} aria-invalid={invalid || undefined} data-selected={value} />
+} }))
+vi.mock('@/components/CategorySelect', () => ({ CategorySelect: ({ value, onChange }: {
+  value: string; onChange: (id: string) => void;
+}) => {
+  fixture.handlers.set('Категория', event => onChange(event.detail.value ?? ''))
+  return <div aria-label="Категория" data-selected={value} />
+} }))
+vi.mock('@/components/TagInput', () => ({ TagInput: ({ value, onPendingChange }: {
+  value: string[]; onPendingChange: (tag: string) => void;
+}) => {
+  fixture.handlers.set('Теги', event => onPendingChange(event.detail.value ?? ''))
+  return <div>{value.join(', ')}</div>
 } }))
 vi.mock('@/components/EntityForm', () => ({ EntityFormHeader: ({ onSubmit, disabled }: { onSubmit: () => void; disabled: boolean }) => {
   fixture.submit = disabled ? undefined : onSubmit
@@ -42,13 +60,13 @@ vi.mock('@/components/EntityForm', () => ({ EntityFormHeader: ({ onSubmit, disab
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: { children: ReactNode }) => <div>{children}</div>
   return {
-    IonButton: Container, IonItem: Container, IonList: Container, IonSelectOption: Container,
+    IonButton: Container, IonItem: Container, IonList: Container, IonSelectOption: Container, IonNote: Container, IonLabel: Container,
     IonModal: ({ children, isOpen, canDismiss, onDidDismiss }: {
       children: ReactNode; isOpen: boolean; canDismiss: boolean; onDidDismiss: () => void;
     }) => <div data-open={isOpen} data-dismissable={canDismiss} onClick={onDidDismiss}>{children}</div>,
-    IonInput: ({ label, value, onIonInput }: { label: string; value: string; onIonInput: never }) => {
+    IonInput: ({ label, value, onIonInput, className }: { label: string; value: string; onIonInput: never; className?: string }) => {
       fixture.handlers.set(label, onIonInput)
-      return <input aria-label={label} value={value} readOnly />
+      return <input aria-label={label} aria-invalid={className?.includes('ion-invalid') || undefined} value={value} readOnly />
     },
     IonSelect: ({ children, label, value, onIonChange }: { children: ReactNode; label: string; value: string; onIonChange: never }) => {
       fixture.handlers.set(label, onIonChange)
@@ -74,9 +92,11 @@ const render = (props: Partial<Parameters<typeof BankDraftEditor>[0]> = {}) => r
 
 beforeEach(() => {
   fixture.state = undefined
+  fixture.ref.current = ''
   fixture.handlers.clear()
   fixture.pending = false
   fixture.failed = false
+  fixture.shared = false
   fixture.submit = undefined
   fixture.save.mockClear()
 })
@@ -93,7 +113,7 @@ it('fills the recognized amount and builds a corrected signed row after the miss
   render()
   fixture.submit?.()
   expect(fixture.save).toHaveBeenCalledWith({ accountId: 'rub', currency: 'RUB', type: 'expense', date: '2026-12-06',
-    signedAmount: -51.1378, description: 'Кофейня', includePossibleDuplicate: true })
+    signedAmount: -51.1378, description: 'Кофейня', includePossibleDuplicate: true, categoryId: null, tags: [] })
   const closing = render({ open: false })
   expect(closing).toContain('data-open="false"')
 })
@@ -113,13 +133,15 @@ it('prefills an existing transfer and requires two different accounts and an amo
   expect(fixture.submit).toBeUndefined()
   field('Счёт зачисления', 'amd')
   render({ tx })
+  field('Сумма зачисления · AMD', '340')
+  render({ tx })
   fixture.submit?.()
   expect(fixture.save).toHaveBeenCalledWith(expect.objectContaining({ toAccountId: 'amd', toCurrency: 'AMD', toAmount: 340, signedAmount: -100 }))
   field('Тип операции', 'income')
   render({ tx })
   fixture.submit?.()
   expect(fixture.save.mock.lastCall?.[0]).toEqual({ accountId: 'rub', currency: 'RUB', type: 'income', date: '2026-12-06',
-    signedAmount: 100, description: '', includePossibleDuplicate: false })
+    signedAmount: 100, description: '', includePossibleDuplicate: false, categoryId: null, tags: [] })
 })
 
 it('reports account loading and errors and disables dismissal during a save', () => {
@@ -153,7 +175,7 @@ it('accepts fractional amounts, rejects zero, and leaves the transfer credit opt
   expect(render()).not.toContain('Сумма зачисления · RUB')
   fixture.submit?.()
   expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ toAccountId: 'cash', signedAmount: -0.5 }))
-  expect(fixture.save.mock.lastCall?.[0]).not.toHaveProperty('toAmount')
+  expect(fixture.save.mock.lastCall?.[0].toAmount).toBeUndefined()
   field('Сумма · RUB', '0')
   render()
   expect(fixture.submit).toBeUndefined()
@@ -170,10 +192,13 @@ it('prefills the recognized account and date and requires an unknown amount and 
 })
 
 it('requires a calendar date even when the remaining row fields are known', () => {
-  render({ row: { ...row, status: 'needs_clarification', accountId: 'rub', reasons: ['invalid_date'] } })
+  const props = { row: { ...row, status: 'needs_clarification' as const, accountId: 'rub', reasons: ['invalid_date'] } }
+  const html = render(props)
+  expect(html).toMatch(/aria-label="Дата" aria-invalid="true"/)
+  expect(html.match(/aria-invalid="true"/g)).toHaveLength(1)
   expect(fixture.submit).toBeUndefined()
   field('Дата', '2026-12-06')
-  render()
+  expect(render(props)).not.toContain('aria-invalid="true"')
   expect(fixture.submit).toBeDefined()
 })
 
@@ -182,4 +207,29 @@ it('shows a recognized zero transfer credit while requiring correction', () => {
     toAccountId: 'amd', toAmount: 0, date: '2026-12-06', reasons: ['destination_invalid_amount'] } })
   expect(html).toMatch(/aria-label="Сумма зачисления · AMD"[^>]*value="0"/)
   expect(fixture.submit).toBeUndefined()
+})
+
+it('keeps editable category, tags, currency amounts and custom shares on a ready row', () => {
+  fixture.shared = true
+  const props = { row: { ...row, status: 'selected' as const, accountId: 'rub', date: '2026-12-08', categoryId: 'food',
+    tags: ['дом'], signedAmount: -100, defaultCurrency: 'USD', defaultCurrencyAmount: 1.25, exchangeRate: .0125,
+    shares: [{ userId: 'first', amount: 60 }, { userId: 'second', amount: 40 }], matches: [] } }
+  const html = render(props)
+  expect(html).toContain('aria-label="Категория" data-selected="food"')
+  expect(html).toContain('дом')
+  expect(html).not.toContain('aria-invalid="true"')
+  field('Категория', '')
+  field('Теги', 'Работа')
+  field('Сумма в USD', '2.5')
+  field('Курс', '0.025')
+  field('Аня', '65')
+  expect(render(props)).toContain('Сумма долей должна совпадать')
+  expect(fixture.submit).toBeUndefined()
+  field('Борис', '35')
+  render(props)
+  fixture.submit?.()
+  expect(fixture.save).toHaveBeenCalledWith(expect.objectContaining({
+    categoryId: null, tags: ['дом', 'работа'], defaultCurrency: 'USD', defaultCurrencyAmount: 2.5, exchangeRate: .025,
+    shares: [{ userId: 'first', amount: 65 }, { userId: 'second', amount: 35 }],
+  }))
 })

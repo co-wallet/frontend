@@ -1,163 +1,242 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { IonButton, IonCheckbox, IonInput, IonItem, IonList, IonModal, IonSelect, IonSelectOption } from '@ionic/react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { IonButton, IonCheckbox, IonInput, IonItem, IonLabel, IonList, IonModal, IonNote, IonSelect, IonSelectOption } from '@ionic/react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { accountsApi, type Account } from '@/api/accounts'
+import { accountsApi, type Account, type AccountMember } from '@/api/accounts'
+import { categoriesApi, type CategoryType } from '@/api/categories'
+import { currenciesApi } from '@/api/currencies'
 import type { BankDraftRowEdit } from '@/api/transactionDrafts'
-import type { Transaction, TransactionType } from '@/api/transactions'
+import type { Transaction } from '@/api/transactions'
 import { AccountSelect } from '@/components/AccountSelect'
 import { AppContent } from '@/components/layout/AppContent'
+import { CategorySelect } from '@/components/CategorySelect'
 import { EntityFormHeader } from '@/components/EntityForm'
+import { TagInput } from '@/components/TagInput'
 import { TransactionDescriptionInput } from '@/components/TransactionDescriptionInput'
-import { filterDecimalInput, parseDecimal } from '@/lib/decimal'
+import { filterDecimalInput, isValidDecimal, parseDecimal } from '@/lib/decimal'
+import { needsDefaultCurrencyAmount } from '@/lib/transactionAmounts'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
-import type { BankDraftRow } from './BankDraftReview'
+import { useAuthStore } from '@/store/authStore'
+import { bankDraftAccountQueryKey, type BankDraftRow } from './BankDraftReview'
+import {
+  bankDraftFieldErrors, bankDraftPayload, bankDraftShares, defaultShareAmounts, initialBankDraftForm,
+  type BankDraftForm, type UpdateField,
+} from './bankDraftForm'
 
-interface FormValues {
-  accountId: string
-  type: TransactionType | ''
-  date: string
-  amount: string
-  description: string
-  toAccountId: string
-  toAmount: string
-  includePossibleDuplicate: boolean
-}
+const invalidClass = (invalid: boolean) => invalid ? 'ion-invalid ion-touched' : undefined
 
-const blankValues: FormValues = {
-  accountId: '', type: '', date: '', amount: '', description: '', toAccountId: '', toAmount: '', includePossibleDuplicate: false,
-}
-
-function statementValues(row: BankDraftRow): FormValues {
-  return {
-    ...blankValues, type: row.reasons.includes('sign_mismatch') ? '' : row.type ?? '', date: (row.date ?? '').slice(0, 10),
-    accountId: row.accountId ?? '', toAccountId: row.toAccountId ?? '', toAmount: String(row.toAmount ?? ''),
-    amount: row.signedAmount == null ? '' : String(Math.abs(row.signedAmount)), description: row.description ?? '',
-  }
-}
-
-function transactionValues(tx: Transaction): FormValues {
-  return {
-    ...blankValues, accountId: tx.accountId, type: tx.type, date: tx.date.slice(0, 10), amount: String(tx.amount),
-    description: tx.description ?? '', toAccountId: tx.toAccountId ?? '', toAmount: String(tx.toAmount ?? ''),
-  }
-}
-
-function startingValues(row?: BankDraftRow, tx?: Transaction | null) {
-  if (!tx) return row ? statementValues(row) : blankValues
-  return { ...transactionValues(tx), includePossibleDuplicate: !!row?.matches.length }
-}
-
-function replacement(values: FormValues, type: TransactionType, source: Account, destination: Account | undefined): BankDraftRowEdit {
-  const amount = parseDecimal(values.amount)
-  const row: BankDraftRowEdit = {
-    accountId: source.id, currency: source.currency, type, date: values.date,
-    description: values.description, signedAmount: type === 'income' ? amount : -amount,
-    includePossibleDuplicate: values.includePossibleDuplicate,
-  }
-  if (destination) {
-    row.toAccountId = destination.id
-    row.toCurrency = destination.currency
-    if (destination.currency !== source.currency) row.toAmount = parseDecimal(values.toAmount)
-  }
-  return row
-}
-
-function validTransfer(values: FormValues, source: Account, destination?: Account) {
-  if (values.type !== 'transfer') return true
-  if (!destination || destination.id === source.id) return false
-  return destination.currency === source.currency || parseDecimal(values.toAmount) > 0
-}
-
-type UpdateField = <K extends keyof FormValues>(key: K, value: FormValues[K]) => void
-
-function readInput(event: { detail: { value?: string | null } }) {
-  return event.detail.value ?? ''
-}
-
-function creditCurrency(source?: Account, destination?: Account) {
-  return destination && destination.currency !== source?.currency ? destination.currency : undefined
-}
-
-function TransferFields({ values, accounts, update, creditCurrency }: {
-  values: FormValues; accounts: Account[]; update: UpdateField; creditCurrency?: string;
+function DecimalField({ label, value, onChange, invalid, places = 4, calculate }: {
+  label: string; value: string; onChange: (value: string) => void; invalid: boolean; places?: number; calculate?: () => void;
 }) {
-  if (values.type !== 'transfer') return null
+  return <IonItem>
+    <IonInput label={label} labelPlacement="stacked" inputmode="decimal" value={value} placeholder="0.00"
+      className={invalidClass(invalid)} onIonInput={event => onChange(filterDecimalInput(event.detail.value ?? '', places))} />
+    {calculate && <IonButton slot="end" fill="clear" onClick={calculate}>Пересчитать</IonButton>}
+  </IonItem>
+}
+
+function RequiredFields({ values, accounts, source, destination, errors, update }: {
+  values: BankDraftForm; accounts: Account[]; source?: Account; destination?: Account; errors: ReturnType<typeof bankDraftFieldErrors>; update: UpdateField;
+}) {
   return <>
-    <AccountSelect label="Счёт зачисления" accounts={accounts} value={values.toAccountId} onChange={value => update('toAccountId', value)} />
-    {creditCurrency && <IonItem><IonInput label={`Сумма зачисления · ${creditCurrency}`} labelPlacement="stacked"
-      inputmode="decimal" value={values.toAmount} onIonInput={event => update('toAmount', filterDecimalInput(readInput(event)))} required /></IonItem>}
-  </>
-}
-
-function BankDraftFields({ values, accounts, update, source, destination, hasMatches }: {
-  values: FormValues; accounts: Account[]; update: UpdateField; source?: Account; destination?: Account; hasMatches: boolean;
-}) {
-  return <IonList>
-    <AccountSelect label="Счёт" accounts={accounts} value={values.accountId} onChange={value => update('accountId', value)} />
+    <AccountSelect label="Счёт" accounts={accounts} value={values.accountId} invalid={errors.accountId}
+      onChange={value => update('accountId', value)} />
     <IonItem>
       <IonSelect label="Тип операции" labelPlacement="stacked" placeholder="Выберите тип" value={values.type} okText="Выбрать" cancelText="Отмена"
-        onIonChange={event => update('type', event.detail.value)}>
+        className={invalidClass(errors.type)} onIonChange={event => update('type', event.detail.value)}>
         {Object.entries(TRANSACTION_TYPE_LABELS).map(([type, label]) => <IonSelectOption key={type} value={type}>{label}</IonSelectOption>)}
       </IonSelect>
     </IonItem>
-    <IonItem><IonInput label="Дата" labelPlacement="stacked" type="date" value={values.date}
-      onIonInput={event => update('date', readInput(event))} required /></IonItem>
-    <IonItem><IonInput label={source ? `Сумма · ${source.currency}` : 'Сумма'} labelPlacement="stacked" inputmode="decimal"
-      value={values.amount} onIonInput={event => update('amount', filterDecimalInput(readInput(event)))} required /></IonItem>
-    <TransferFields values={values} accounts={accounts} update={update}
-      creditCurrency={creditCurrency(source, destination)} />
-    <TransactionDescriptionInput value={values.description} maxLength={2000} onChange={value => update('description', value)} />
-    {hasMatches && <IonItem><IonCheckbox checked={values.includePossibleDuplicate}
-      onIonChange={event => update('includePossibleDuplicate', event.detail.checked)}>Это отдельная операция</IonCheckbox></IonItem>}
+    {values.type === 'transfer' && <AccountSelect label="Счёт зачисления" accounts={accounts.filter(account => account.id !== source?.id)}
+      value={destination?.id ?? ''} invalid={errors.toAccountId} onChange={value => update('toAccountId', value)} />}
+    <DecimalField label={source ? `Сумма · ${source.currency}` : 'Сумма'} value={values.amount}
+      invalid={errors.amount} onChange={value => update('amount', value)} />
+  </>
+}
+
+function useCurrencyConversion(amount: string, fromCurrency?: string, toCurrency?: string) {
+  const codes = [...new Set([fromCurrency, toCurrency].filter((code): code is string => !!code))].sort()
+  const currencies = useQuery({ queryKey: ['currencies', codes.join(',')], queryFn: () => currenciesApi.list(codes), enabled: codes.length === 2 }).data
+  const fromRate = currencies?.find(currency => currency.code === fromCurrency)?.rateToUsd
+  const toRate = currencies?.find(currency => currency.code === toCurrency)?.rateToUsd
+  const total = parseDecimal(amount)
+  return fromRate && toRate && total > 0 ? String(Math.round(total * toRate / fromRate * 100) / 100) : undefined
+}
+
+function CurrencyFields({ values, update, source, destination, credit, reportingCurrency, errors }: {
+  values: BankDraftForm; update: UpdateField; source?: Account; destination?: Account; credit: boolean; reportingCurrency?: string;
+  errors: ReturnType<typeof bankDraftFieldErrors>;
+}) {
+  const toCurrency = credit ? destination?.currency : reportingCurrency
+  const converted = useCurrencyConversion(values.amount, source?.currency, toCurrency)
+  return <>
+    {credit && <DecimalField label={`Сумма зачисления · ${toCurrency}`} value={values.toAmount} invalid={errors.toAmount}
+      onChange={value => update('toAmount', value)} calculate={converted ? () => update('toAmount', converted) : undefined} />}
+    {reportingCurrency && <DecimalField label={`Сумма в ${reportingCurrency}`} value={values.defaultCurrencyAmount}
+      invalid={errors.defaultCurrencyAmount} onChange={value => update('defaultCurrencyAmount', value)}
+      calculate={converted ? () => update('defaultCurrencyAmount', converted) : undefined} />}
+    {values.type && values.type !== 'transfer' && (reportingCurrency || values.exchangeRate) && <DecimalField
+      label="Курс" value={values.exchangeRate} invalid={errors.exchangeRate} places={6}
+      onChange={value => update('exchangeRate', value)} />}
+  </>
+}
+
+function SharesFields({ members, values, invalid, currency, update }: {
+  members: AccountMember[]; values: BankDraftForm; invalid: boolean; currency?: string; update: UpdateField;
+}) {
+  if (members.length < 2) return null
+  const defaults = defaultShareAmounts(members, parseDecimal(values.amount))
+  const shares = values.shares
+  return <IonList aria-label="Распределение долей">
+    <IonItem lines="none">
+      <IonLabel>Распределение долей</IonLabel>
+      <IonButton slot="end" fill="clear" size="small" onClick={() => update('shares', shares ? undefined : defaults)}>
+        {shares ? 'Авто' : 'Настроить'}
+      </IonButton>
+    </IonItem>
+    {members.map(member => shares
+      ? <DecimalField key={member.userId} label={member.username} value={shares[member.userId] ?? ''}
+        invalid={!isValidDecimal(shares[member.userId] ?? '')}
+        onChange={value => update('shares', { ...shares, [member.userId]: value })} />
+      : <IonItem key={member.userId}><IonLabel>{member.username}</IonLabel><IonNote slot="end">{defaults[member.userId]} {currency}</IonNote></IonItem>)}
+    {invalid && <p className="entity-form-error" role="alert">Сумма долей должна совпадать с суммой операции.</p>}
   </IonList>
 }
 
-function AccountsStatus({ query }: { query: UseQueryResult<Account[]> }) {
-  if (query.isPending) return <p role="status">Загружаем счета…</p>
-  if (query.isError) return <div><p role="alert">Не удалось загрузить счета</p><IonButton onClick={() => void query.refetch()}>Повторить</IonButton></div>
+type LoadedBankDraft = ReturnType<typeof useBankDraftData>
+
+function useBankDraftData(values: BankDraftForm, userId: string) {
+  const accountQuery = useQuery({ queryKey: bankDraftAccountQueryKey(userId), queryFn: () => accountsApi.list() })
+  const accounts = accountQuery.data ?? []
+  const source = accounts.find(account => account.id === values.accountId)
+  const destination = values.type === 'transfer'
+    ? accounts.find(account => account.id === values.toAccountId && account.id !== values.accountId)
+    : undefined
+  const categoryType: CategoryType = values.type === 'income' ? 'income' : 'expense'
+  const categories = useQuery({ queryKey: ['categories', categoryType], queryFn: () => categoriesApi.list(categoryType),
+    enabled: !!values.type && values.type !== 'transfer' })
+  const membersQuery = useQuery({ queryKey: ['account-members', values.accountId], queryFn: () => accountsApi.getMembers(values.accountId),
+    enabled: source?.accessMode === 'shared' })
+  return { accountQuery, accounts, source, destination, categories, categoryType, membersQuery, members: source?.accessMode === 'shared' ? membersQuery.data ?? [] : [] }
+}
+
+function FormLoadStatus({ query, label }: { query: UseQueryResult; label: string }) {
+  if (query.isPending) return <p role="status">Загружаем {label}…</p>
+  if (query.isError) return <div><p role="alert">Не удалось загрузить {label}</p><IonButton onClick={() => void query.refetch()}>Повторить</IonButton></div>
   return null
 }
 
-function selectedAccount(accounts: Account[], id: string) {
-  return accounts.find(account => account.id === id)
+function checkedShares(members: AccountMember[], values: BankDraftForm) {
+  const shares = bankDraftShares(members, values.shares)
+  if (!shares) return { shares, sharesInvalid: false, shareFieldsInvalid: false }
+  const sharesInvalid = Math.round(shares.reduce((total, share) => total + share.amount, 0) * 10_000)
+    !== Math.round(parseDecimal(values.amount) * 10_000)
+  const shareFieldsInvalid = members.some(member => !isValidDecimal(values.shares?.[member.userId] ?? ''))
+  return { shares, sharesInvalid, shareFieldsInvalid }
 }
 
-function validatedEdit(values: FormValues, source?: Account, destination?: Account) {
-  if (!source || !values.type || !values.date || parseDecimal(values.amount) <= 0 || !validTransfer(values, source, destination)) return undefined
-  return replacement(values, values.type, source, destination)
+function creditField(data: LoadedBankDraft, values: BankDraftForm, row?: BankDraftRow) {
+  const { source, destination } = data
+  if (!destination) return { credit: false, mismatched: false }
+  if (destination.currency !== source?.currency) return { credit: true, mismatched: false }
+  const credit = !!row?.reasons.some(reason => ['destination_amount_mismatch', 'destination_invalid_amount'].includes(reason))
+  return { credit, mismatched: credit && parseDecimal(values.toAmount) !== parseDecimal(values.amount) }
 }
 
-export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error, actions, details }: {
+function getFormStatus(data: LoadedBankDraft, values: BankDraftForm, row?: BankDraftRow) {
+  const { source, destination, members, categories, membersQuery } = data
+  const { credit, mismatched } = creditField(data, values, row)
+  const errors = bankDraftFieldErrors(values, source, destination, credit)
+  if (mismatched) errors.toAmount = true
+  const categoryInvalid = values.type !== 'transfer' && !!values.categoryId
+    && categories.data?.some(category => category.id === values.categoryId) === false
+  const { shares, sharesInvalid, shareFieldsInvalid } = checkedShares(members, values)
+  const invalid = [Object.values(errors).some(Boolean), categoryInvalid, sharesInvalid, shareFieldsInvalid,
+    source?.accessMode === 'shared' && !membersQuery.data].some(Boolean)
+  return { credit, errors, categoryInvalid, shares, sharesInvalid, ready: !invalid }
+}
+
+function accountChanged(next: BankDraftForm, previous: BankDraftForm, accounts: Account[]) {
+  const currency = (id: string) => accounts.find(account => account.id === id)?.currency
+  const currencyChanges = currency(next.accountId) !== currency(previous.accountId)
+  return currencyChanges ? { ...next, shares: undefined, exchangeRate: '', defaultCurrencyAmount: '', toAmount: '' }
+    : { ...next, shares: undefined }
+}
+
+function changeValue<K extends keyof BankDraftForm>(previous: BankDraftForm, key: K, value: BankDraftForm[K], accounts: Account[]) {
+  const next = { ...previous, [key]: value }
+  if (value === previous[key]) return previous
+  if (key === 'type') return { ...next, categoryId: '', exchangeRate: '', defaultCurrencyAmount: '' }
+  if (key === 'accountId') return accountChanged(next, previous, accounts)
+  if (key === 'toAccountId' && previous.toAccountId && value !== previous.toAccountId) next.toAmount = ''
+  return next
+}
+
+function BankDraftFormFields({ data, status, values, update, reportingCurrency, possibleDuplicate, onPendingTag }: {
+  data: LoadedBankDraft; status: ReturnType<typeof getFormStatus>; values: BankDraftForm; update: UpdateField;
+  reportingCurrency?: string; possibleDuplicate: boolean; onPendingTag: (tag: string) => void;
+}) {
+  const { accounts, accountQuery, source, destination, categoryType, categories, members, membersQuery } = data
+  return <>
+    <IonList>
+      <RequiredFields values={values} accounts={accounts} source={source} destination={destination}
+        errors={{ ...status.errors, accountId: !!accountQuery.data && status.errors.accountId }} update={update} />
+      <CurrencyFields values={values} update={update} source={source} destination={destination} credit={status.credit}
+        errors={status.errors} reportingCurrency={reportingCurrency} />
+      {values.type && values.type !== 'transfer' && <>
+        <CategorySelect categories={categories.data ?? []} type={categoryType} value={values.categoryId}
+          invalid={status.categoryInvalid} onChange={value => update('categoryId', value)} />
+        {categories.isError && <FormLoadStatus query={categories} label="категории" />}
+      </>}
+      <IonItem><IonInput label="Дата" labelPlacement="stacked" type="date" value={values.date}
+        className={invalidClass(status.errors.date)} onIonInput={event => update('date', event.detail.value ?? '')} required /></IonItem>
+      <TransactionDescriptionInput value={values.description} maxLength={2000} invalid={status.errors.description}
+        onChange={value => update('description', value)} />
+      {possibleDuplicate && <IonItem><IonCheckbox checked={values.includePossibleDuplicate}
+        onIonChange={event => update('includePossibleDuplicate', event.detail.checked)}>Это отдельная операция</IonCheckbox></IonItem>}
+    </IonList>
+    <div className="entity-form-tags">
+      <IonLabel className="entity-form-field-label">Теги</IonLabel>
+      <TagInput value={values.tags} onChange={value => update('tags', value)} onPendingChange={onPendingTag} />
+    </div>
+    {source?.accessMode === 'shared' && <FormLoadStatus query={membersQuery} label="участников счёта" />}
+    <SharesFields members={members} values={values} invalid={status.sharesInvalid} currency={source?.currency} update={update} />
+  </>
+}
+
+export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss, save, error, details }: {
   row?: BankDraftRow; tx?: Transaction | null; userId: string; saving: boolean; open: boolean; error?: string;
   close: () => void; dismiss: () => void; save: (value: BankDraftRowEdit) => void;
-  actions?: ReactNode; details?: ReactNode;
+  details?: ReactNode;
 }) {
-  const [values, setValues] = useState(() => startingValues(row, tx))
-  const accountQuery = useQuery({ queryKey: ['accounts', userId, 'draft-edit'], queryFn: () => accountsApi.list() })
-  const accounts = accountQuery.data ?? []
-  const source = selectedAccount(accounts, values.accountId)
-  const destination = values.type === 'transfer' ? selectedAccount(accounts, values.toAccountId) : undefined
-  const edit = validatedEdit(values, source, destination)
-  const ready = !!edit && !saving
-  function update<K extends keyof FormValues>(key: K, value: FormValues[K]) {
-    setValues(previous => ({ ...previous, [key]: value }))
+  const [values, setValues] = useState(() => initialBankDraftForm(row, tx))
+  const pendingTag = useRef('')
+  const userCurrency = useAuthStore(state => state.user?.defaultCurrency ?? 'USD')
+  const data = useBankDraftData(values, userId)
+  const { accounts, accountQuery, source, destination } = data
+  const status = getFormStatus(data, values, row)
+  const reportingCurrency = row?.defaultCurrency ?? tx?.defaultCurrency ?? userCurrency
+  const showReporting = !!values.type && needsDefaultCurrencyAmount(values.type, source?.currency ?? '', reportingCurrency)
+  const ready = status.ready && !saving
+
+  function update<K extends keyof BankDraftForm>(key: K, value: BankDraftForm[K]) {
+    setValues(previous => changeValue(previous, key, value, accounts))
   }
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (ready) save(edit)
+    if (ready && values.type && source) save(bankDraftPayload(values, values.type, source, destination, reportingCurrency, status.shares, pendingTag.current))
   }
 
   return <IonModal isOpen={open} onDidDismiss={dismiss} canDismiss={!saving}>
-    <EntityFormHeader title="Операция из выписки" onCancel={close} onSubmit={submit} disabled={!ready} pending={saving} />
+    <EntityFormHeader title="Редактирование" onCancel={close} onSubmit={submit} disabled={!ready} pending={saving} />
     <AppContent className="transaction-form-content">
-      <AccountsStatus query={accountQuery} />
+      <FormLoadStatus query={accountQuery} label="счета" />
       {error && <p role="alert">{error}</p>}
-      <form onSubmit={submit}>
-        <BankDraftFields values={values} accounts={accounts} update={update} source={source} destination={destination} hasMatches={!!row?.matches.length} />
+      <form className="bank-draft-form" onSubmit={submit}>
+        <BankDraftFormFields data={data} status={status} values={values} update={update} possibleDuplicate={row?.status === 'possible_duplicate'}
+          reportingCurrency={showReporting ? reportingCurrency : undefined} onPendingTag={value => { pendingTag.current = value }} />
       </form>
       {details}
-      {actions}
     </AppContent>
   </IonModal>
 }

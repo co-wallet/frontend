@@ -47,3 +47,15 @@ export function SummaryStrip({ items, currency, label }: {
     </section>
   )
 }
+
+export function SummaryStripValues({ items, label }: {
+  items: { kind: SummaryStripItem['kind']; label: string; amount: string }[]
+  label: string
+}) {
+  return <dl className="summary-strip summary-strip--values" aria-label={label} aria-live="polite">
+    {items.map(item => <div key={item.kind} className="summary-strip__item">
+      <dt>{item.label}</dt>
+      <dd className={`summary-strip__amount summary-strip__amount--${item.kind}`}>{item.amount}</dd>
+    </div>)}
+  </dl>
+}

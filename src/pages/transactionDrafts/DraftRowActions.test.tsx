@@ -81,6 +81,7 @@ it('saves a corrected legacy proposal using the regular transaction request', as
 it('submits corrections by position and keeps the editor open on error', async () => {
   const props: Partial<Parameters<typeof DraftRowActions>[0]> = { bankEditable: true, proposal: undefined,
     row: { position: 4, status: 'possible_duplicate', reasons: [], matches: [] },
+    children: ({ open }) => { fixture.open = open; return null },
   }
   fixture.save.mockRejectedValueOnce(new Error('Network failure'))
   render(props)
@@ -108,15 +109,11 @@ it('limits editing to eligible rows and allows rejected proposals to be restored
   })).not.toContain('Исправить')
 })
 
-it.each([
-  { status: 'already_accounted' as const, reasons: ['exact_duplicate'] },
-  { status: 'possible_duplicate' as const, reasons: ['review_possible_duplicate'] },
-  { status: 'needs_clarification' as const, reasons: ['legacy_exclusion_needs_decision'] },
-])('lets the reviewer restore or explicitly skip a $status row', ({ status, reasons }) => {
-  expect(render({ bankEditable: true, proposal: undefined, row: { position: 3, status, reasons, matches: [] } }))
-    .toContain('Восстановить')
-  fixture.buttons.get('Восстановить')?.()
+it('excludes and restores proposals in drafts that use proposal actions', () => {
+  render()
   fixture.buttons.get('Исключить')?.()
-  expect(fixture.save).toHaveBeenNthCalledWith(1, { position: 3, change: { excluded: false } })
-  expect(fixture.save).toHaveBeenNthCalledWith(2, { position: 3, change: { excluded: true } })
+  render({ proposal: { ...proposal, status: 'excluded' } })
+  fixture.buttons.get('Вернуть')?.()
+  expect(fixture.save).toHaveBeenNthCalledWith(1, { proposalId: 'legacy', change: { excluded: true } })
+  expect(fixture.save).toHaveBeenNthCalledWith(2, { proposalId: 'legacy', change: { excluded: false } })
 })

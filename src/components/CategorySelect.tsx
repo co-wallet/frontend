@@ -25,6 +25,7 @@ interface CategorySelectProps {
   type: CategoryType
   value: string
   onChange: (categoryId: string) => void
+  invalid?: boolean
 }
 
 export function CategorySelect({
@@ -33,6 +34,7 @@ export function CategorySelect({
   type,
   value,
   onChange,
+  invalid,
 }: CategorySelectProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -52,7 +54,7 @@ export function CategorySelect({
 
   return (
     <>
-      <EntityFormPicker label={label} value={selectedLabel}
+      <EntityFormPicker label={label} value={selectedLabel} invalid={invalid}
         icon={<CategoryIcon value={selectedCategory?.icon ?? UNCATEGORIZED_CATEGORY_ICON}
           type={type} size={24} ariaLabel={selectedLabel} />}
         isOpen={isOpen} onOpen={() => {

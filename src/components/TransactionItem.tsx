@@ -212,13 +212,14 @@ function TransactionListIcon({ type, category }: { type?: TransactionType; categ
   </span>
 }
 
-export function TransactionListItem({ type, category, title, meta, amount, amountDetails, children, accessibleLabel, onOpen }: {
+export function TransactionListItem({ type, category, title, meta, amount, amountDetails, beforeAmount, children, accessibleLabel, onOpen }: {
   type?: TransactionType
   category?: Category
   title: string
   meta: string
   amount?: string
   amountDetails?: ReactNode
+  beforeAmount?: ReactNode
   children?: ReactNode
   accessibleLabel?: string
   onOpen?: () => void
@@ -231,6 +232,9 @@ export function TransactionListItem({ type, category, title, meta, amount, amoun
       <p className={type === 'transfer' ? 'transaction-item__transfer-accounts' : undefined}>{meta}</p>
       {children}
     </IonLabel>
+    {beforeAmount && <div slot="end" className="transaction-item__before-amount" onClick={event => event.stopPropagation()}>
+      {beforeAmount}
+    </div>}
     {amount && <IonNote slot="end" className="transaction-item__amounts">
       <span className={`transaction-item__amount transaction-item__amount--${type}`}>{amount}</span>
       {amountDetails}
