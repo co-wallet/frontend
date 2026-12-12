@@ -387,6 +387,7 @@ describe('Draft diagnostics and results', () => {
     ] } })
     expect(updated).toMatch(/Неразобранная покупка.*Точная копия.*Снятая строка/)
     expect(updated).not.toContain('>Без даты<')
+    expect(updated).not.toContain('bank-draft__row--review')
     expect(fixture.actions.get('Применить выбранное')).toBeDefined()
   })
 
@@ -425,6 +426,22 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('aria-label="Снятие наличных. Нужно уточнить"')
     expect(html).not.toContain('>Нужно уточнить<')
     expect(html).not.toContain('Укажите счёт зачисления')
+  })
+
+  it('highlights actual errors, including on a previously excluded row', () => {
+    const legacyReason = 'legacy_exclusion_needs_decision'
+    const html = readable(render({ ...draft, bankRowsEditable: true, diagnostics: {
+      schemaVersion: 1, totals: [], reconciliation: [], rows: [
+        { position: 1, status: 'needs_clarification', type: 'income', description: 'Выплата', accountName: 'Карта',
+          date: '2026-12-04', signedAmount: 150, currency: 'RUB', selected: true, reasons: [legacyReason], matches: [] },
+        { position: 2, status: 'needs_clarification', description: 'Покупка без даты', selected: true,
+          reasons: ['invalid_date', legacyReason], matches: [] },
+      ],
+    } }))
+    expect(html.match(/bank-draft__row--review/g)).toHaveLength(1)
+    expect(html).toContain('aria-label="Покупка без даты. Нужно уточнить"')
+    expect(html).toContain('aria-label="Выплата. Карта. +150 RUB"')
+    expect(html).toContain('aria-label="Выбрать операцию: Выплата" data-checked="true"')
   })
 
   it('shows small signed amounts, a recognized zero and known fields from linked operations', () => {

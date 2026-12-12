@@ -63,8 +63,9 @@ function BankRowContent({ entry, display, category, conflict, selectable, review
 }) {
   const { row, facts } = entry
   const { tags, ...fields } = display
-  const description = [fields.title, fields.meta, fields.amount, ...tags.map(tag => `#${tag}`), bankRowStatus(row), conflict]
-  const highlighted = open && (row.status === 'needs_clarification' || conflict)
+  const statusTitle = bankRowStatus(row)
+  const description = [fields.title, fields.meta, fields.amount, ...tags.map(tag => `#${tag}`), statusTitle, conflict]
+  const highlighted = open && ((row.status === 'needs_clarification' && statusTitle) || conflict)
   return <div className={`bank-draft__row${highlighted ? ' bank-draft__row--review' : ''}`}>
     {selectable && <BankRowCheckbox row={row} title={fields.title} review={review} />}
     <TransactionListItem {...fields} category={category} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}

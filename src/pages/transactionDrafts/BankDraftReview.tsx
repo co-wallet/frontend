@@ -4,6 +4,7 @@ import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { draftMoney } from './draftMoney'
 
 export const bankDraftSource = 'bank_import'
+const legacyExclusionReason = 'legacy_exclusion_needs_decision'
 
 type BankRowStatus = 'selected' | 'needs_clarification' | 'possible_duplicate' | 'already_accounted' | 'excluded' | 'applied' | 'skipped'
 interface Match { kind: string; reason: string; position?: number }
@@ -71,7 +72,7 @@ const reasonTitles: Record<string, string> = {
   same_bank_operation: 'Совпадает идентификатор банка', same_screenshot_row: 'Совпадает строка выписки',
   same_details: 'Совпадают дата, сумма и описание', same_amount_without_description: 'Совпадают дата и сумма, описания недостаточно',
   identity_conflict: 'Те же реквизиты, другие данные',
-  legacy_exclusion_needs_decision: 'Строка была исключена в старом черновике. Восстановите её или подтвердите исключение.',
+  [legacyExclusionReason]: 'Строка была исключена в старом черновике. Восстановите её или подтвердите исключение.',
 }
 
 const matchTitles: Record<string, string> = { transaction: 'Сохранённая операция', draft: 'Строка другого черновика' }
@@ -121,7 +122,9 @@ function matchTitle(match: Match) {
 }
 
 export function bankRowStatus(row: BankDraftRow) {
-  return row.status === 'selected' ? undefined : statusTitles[row.status]
+  if (row.status === 'selected') return
+  if (row.status === 'needs_clarification' && row.reasons.length === 1 && row.reasons[0] === legacyExclusionReason) return
+  return statusTitles[row.status]
 }
 
 export function bankRowReasons(row: BankDraftRow) {

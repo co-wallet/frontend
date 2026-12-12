@@ -158,7 +158,7 @@ export function DraftReview({ draft, userId, openLatest, onBankClosed }: DraftRe
     {open && <div className="bank-draft__toolbar">
       <div role="status">
         <strong>Выбрано {review.selectedCount} из {report.rows.length}</strong>
-        {review.bankIncomplete && <p>Уточните выделенные операции или снимите с них выбор.</p>}
+        {review.bankIncomplete && <p>Завершите проверку выбранных операций или снимите с них выбор.</p>}
       </div>
       <ConfirmationAction review={review} />
     </div>}
