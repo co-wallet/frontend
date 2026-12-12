@@ -102,6 +102,16 @@ export function bankDraftEntries(rows: BankDraftRow[], proposals: TransactionDra
 
 export type BankDraftEntry = ReturnType<typeof bankDraftEntries>[number]
 
+export function bankTransferIsIncoming(facts: BankDraftEntry['facts'], accountId?: string) {
+  return !!accountId && facts.type === 'transfer' && facts.toAccountId === accountId
+}
+
+export function bankTransferCredit({ signedAmount, currency, toAmount, toCurrency }: BankDraftEntry['facts']) {
+  const creditCurrency = toCurrency || currency
+  const amount = toAmount ?? (creditCurrency === currency && signedAmount != null ? Math.abs(signedAmount) : undefined)
+  return { amount, currency: creditCurrency }
+}
+
 const initiallySelected = new Set<BankRowStatus>(['selected', 'needs_clarification', 'possible_duplicate'])
 
 export function bankRowSelected(row: BankDraftRow) {

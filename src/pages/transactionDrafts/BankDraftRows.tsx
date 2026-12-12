@@ -4,7 +4,8 @@ import type { DraftConflictReason, TransactionDraft } from '@/api/transactionDra
 import { categoriesApi, type Category } from '@/api/categories'
 import { TransactionListItem } from '@/components/TransactionItem'
 import { formatTransactionDate, TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
-import { bankRowReasons, bankRowSelected, bankRowStatus, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
+import { bankRowReasons, bankRowSelected, bankRowStatus, bankTransferCredit, bankTransferIsIncoming,
+  type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
 import { draftMoney } from './draftMoney'
 import type { useDraftReview } from './useDraftReview'
@@ -17,15 +18,10 @@ function signedMoney(amount?: number, currency = '') {
   return sign + draftMoney(Math.abs(amount), currency).trimEnd()
 }
 
-function transferIsIncoming(facts: BankDraftEntry['facts'], accountId?: string) {
-  return !!accountId && facts.type === 'transfer' && facts.toAccountId === accountId
-}
-
-function amountInAccount({ signedAmount, currency, toAmount, toCurrency }: BankDraftEntry['facts'], incoming: boolean) {
-  if (!incoming) return signedMoney(signedAmount, currency)
-  const creditCurrency = toCurrency || currency
-  const credit = toAmount ?? (creditCurrency === currency && signedAmount != null ? Math.abs(signedAmount) : undefined)
-  return signedMoney(credit, creditCurrency)
+function amountInAccount(facts: BankDraftEntry['facts'], incoming: boolean) {
+  if (!incoming) return signedMoney(facts.signedAmount, facts.currency)
+  const { amount, currency } = bankTransferCredit(facts)
+  return signedMoney(amount, currency)
 }
 
 function rowDisplay({ row, facts }: BankDraftEntry, category?: Category, accountId?: string) {
@@ -35,7 +31,7 @@ function rowDisplay({ row, facts }: BankDraftEntry, category?: Category, account
   const title = description || categoryName || (type && TRANSACTION_TYPE_LABELS[type]) || `Строка ${row.position}`
   const accounts = [accountName, toAccountName].filter(Boolean).join(' → ')
   const meta = [description && categoryName, accounts].filter(Boolean).join(' · ')
-  const incoming = transferIsIncoming(facts, accountId)
+  const incoming = bankTransferIsIncoming(facts, accountId)
   return { type, title, meta, amount: amountInAccount(facts, incoming), tags, incoming }
 }
 

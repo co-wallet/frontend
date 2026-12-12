@@ -671,7 +671,7 @@ describe('Draft diagnostics and results', () => {
     expect(first).toContain('880 RUB')
     expect(first).toContain('Выбрать операцию: Покупка')
     expect(first).not.toContain('Выбрать операцию: Поступление')
-    expect(first).toMatch(/Расходы<\/dt><dd[^>]*>45 RUB<\/dd>/)
+    expect(first).toMatch(/Расходы<\/dt><dd[^>]*>120 RUB<\/dd>/)
     expect(first).toMatch(/Доходы<\/dt><dd[^>]*>0 RUB<\/dd>/)
     fixture.changeAccount?.({ detail: { value: 'b' } })
     const second = readable(render(statement))
@@ -679,10 +679,16 @@ describe('Draft diagnostics and results', () => {
     expect(second).not.toContain('Выбрать операцию: Покупка')
     expect(second).toContain('Выбрать операцию: Поступление')
     expect(second).toContain('+350 AMD')
-    expect(second).toMatch(/Доходы<\/dt><dd[^>]*>200 AMD<\/dd>/)
+    expect(second).toMatch(/Доходы<\/dt><dd[^>]*>550 AMD<\/dd>/)
     expect(second).toContain('Выбрано 4 из 4')
     expect(fixture.selection).toEqual({ version: 2 })
     expect(fixture.edited).not.toHaveBeenCalled()
+    const report = statement.diagnostics as { rows: { position: number; selected: boolean }[] }
+    const rows = report.rows.map(row => row.position === 3 ? { ...row, selected: false } : row)
+    fixture.projectedBalances[1].projected = '1200'
+    const withoutTransfer = readable(render({ ...statement, version: 3, diagnostics: { ...report, rows } }))
+    expect(withoutTransfer).toMatch(/После импорта<\/dt><dd[^>]*>1 200 AMD<\/dd>/)
+    expect(withoutTransfer).toMatch(/Доходы<\/dt><dd[^>]*>200 AMD<\/dd>/)
     fixture.changeAccount?.({ detail: { value: 'c' } })
     const third = readable(render(statement))
     expect(third).toContain('250 RUB')
@@ -701,16 +707,26 @@ describe('Draft diagnostics and results', () => {
       accountId: 'a', accountName: 'Карта', currency: 'RUB', toAccountId: 'b', toAccountName: 'Кошелёк', toCurrency: 'RUB',
       reasons: [], matches: [] }
     const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: { schemaVersion: 1, rows: [transfer] } }
-    expect(readable(render(statement))).toContain('Перевод. Карта → Кошелёк. −70 RUB')
+    const debit = readable(render(statement))
+    expect(debit).toContain('Перевод. Карта → Кошелёк. −70 RUB')
+    expect(debit).toMatch(/Расходы<\/dt><dd[^>]*>70 RUB<\/dd>/)
     fixture.changeAccount?.({ detail: { value: 'b' } })
-    expect(readable(render(statement))).toContain('Перевод. Карта → Кошелёк. +70 RUB')
+    const credit = readable(render(statement))
+    expect(credit).toContain('Перевод. Карта → Кошелёк. +70 RUB')
+    expect(credit).toMatch(/Доходы<\/dt><dd[^>]*>70 RUB<\/dd>/)
 
     const missing = { ...transfer, toCurrency: 'AMD', status: 'needs_clarification', reasons: ['destination_amount_required'] }
     const unknownCredit = readable(render({ ...statement, diagnostics: { schemaVersion: 1, rows: [missing] } }))
     expect(unknownCredit).toContain('Перевод. Карта → Кошелёк. Нужно уточнить')
+    expect(unknownCredit).toMatch(/Доходы<\/dt><dd[^>]*>—<\/dd>/)
     const zero = { ...transfer, toAmount: 0, status: 'needs_clarification', reasons: ['destination_invalid_amount'] }
     const zeroCredit = readable(render({ ...statement, diagnostics: { schemaVersion: 1, rows: [zero] } }))
     expect(zeroCredit).toContain('Перевод. Карта → Кошелёк. 0 RUB. Нужно уточнить')
+    expect(zeroCredit).toMatch(/Доходы<\/dt><dd[^>]*>—<\/dd>/)
+
+    const signMismatch = { ...transfer, signedAmount: 70, status: 'needs_clarification', reasons: ['sign_mismatch'] }
+    const invalidSource = readable(render({ ...statement, diagnostics: { schemaVersion: 1, rows: [signMismatch] } }))
+    expect(invalidSource).toMatch(/Доходы<\/dt><dd[^>]*>—<\/dd>/)
   })
 
   it('opens a disputed row, saves its correction, and uses current versions to exclude and restore it', async () => {

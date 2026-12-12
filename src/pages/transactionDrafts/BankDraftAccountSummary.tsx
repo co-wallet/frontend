@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { accountsApi } from '@/api/accounts'
 import type { TransactionDraftBalance } from '@/api/transactionDrafts'
 import { SummaryStripValues } from '@/components/SummaryStrip'
-import { bankDraftAccountQueryKey, bankRowSelected, type BankDraftEntry } from './BankDraftReview'
+import { bankDraftAccountQueryKey, bankRowSelected, bankTransferCredit, bankTransferIsIncoming, type BankDraftEntry } from './BankDraftReview'
 import { draftMoney, draftMoneyFromUnits, draftMoneyUnits } from './draftMoney'
 
 interface DraftAccount {
@@ -29,7 +29,7 @@ function bankDraftAccounts(entries: BankDraftEntry[]) {
 }
 
 function bankEntryAffectsAccount({ facts }: BankDraftEntry, accountId: string) {
-  return facts.accountId === accountId || (facts.type === 'transfer' && facts.toAccountId === accountId)
+  return facts.accountId === accountId || bankTransferIsIncoming(facts, accountId)
 }
 
 export function useBankDraftScope(entries: BankDraftEntry[], open: boolean) {
@@ -54,16 +54,29 @@ export function BankDraftAccountPicker({ accounts, account, onChange }: {
   </IonSelect>
 }
 
-const amountErrors = new Set(['invalid_amount', 'sign_mismatch'])
+const sourceAmountErrors = new Set(['invalid_amount', 'sign_mismatch'])
+const creditAmountErrors = new Set(['destination_invalid_currency', 'destination_invalid_amount', 'destination_amount_mismatch'])
 
-function flowAmount(entries: BankDraftEntry[], type: 'expense' | 'income', currency: string) {
+function accountFlow({ facts, row }: BankDraftEntry, accountId: string) {
+  const sourceInvalid = row.reasons.some(reason => sourceAmountErrors.has(reason))
+  if (bankTransferIsIncoming(facts, accountId)) {
+    const creditInvalid = row.reasons.some(reason => creditAmountErrors.has(reason))
+    return { ...bankTransferCredit(facts), type: 'income' as const, invalid: creditInvalid || (facts.toAmount == null && sourceInvalid) }
+  }
+  return {
+    amount: facts.signedAmount, currency: facts.currency,
+    type: facts.type === 'transfer' ? 'expense' as const : facts.type, invalid: sourceInvalid,
+  }
+}
+
+function flowAmount(flows: ReturnType<typeof accountFlow>[], type: 'expense' | 'income', currency: string) {
   if (!currency) return '—'
   let units = 0n
-  for (const { facts, row } of entries) {
-    if (!facts.type) return '—'
-    if (facts.type !== type) continue
-    if (facts.currency !== currency || facts.signedAmount == null || row.reasons.some(reason => amountErrors.has(reason))) return '—'
-    units += draftMoneyUnits(Math.abs(facts.signedAmount))
+  for (const flow of flows) {
+    if (!flow.type) return '—'
+    if (flow.type !== type) continue
+    if (flow.currency !== currency || flow.amount == null || flow.invalid) return '—'
+    units += draftMoneyUnits(Math.abs(flow.amount))
   }
   return draftMoneyFromUnits(units, currency)
 }
@@ -81,7 +94,7 @@ export function BankDraftAccountSummary({ account, entries, balances, userId }: 
 }) {
   const selected = entries.filter(({ row }) => bankRowSelected(row))
   const { currency, amount } = useAccountForecast(account, balances, userId, selected.length > 0)
-  const flows = selected.filter(({ facts }) => facts.accountId === account.id)
+  const flows = selected.map(entry => accountFlow(entry, account.id))
   return <SummaryStripValues label={`Сводка · ${account.name ?? 'Счёт'}`} items={[
     { kind: 'balance', label: 'После импорта', amount: amount == null ? '—' : draftMoney(amount, currency) },
     { kind: 'expense', label: 'Расходы', amount: flowAmount(flows, 'expense', currency) },
