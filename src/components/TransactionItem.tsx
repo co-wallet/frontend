@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   IonIcon,
   IonItem,
@@ -44,10 +44,14 @@ interface TransactionItemProps {
   currencies?: Currency[]
   selectedAccountIds?: string[]
   tagHref?: (id: string) => string
-  onEdit: (id: string) => void
+  onEdit?: (id: string) => void
   onDelete?: (id: string) => void
   showTags?: boolean
   swipeActions?: boolean
+  previousNativeAmount?: ReactNode
+  previousAmount?: ReactNode
+  beforeAmount?: ReactNode
+  accessibleLabel?: string
 }
 
 export function TransactionItem({
@@ -64,9 +68,13 @@ export function TransactionItem({
   tagHref,
   showTags = true,
   swipeActions = true,
+  previousNativeAmount,
+  previousAmount,
+  beforeAmount,
+  accessibleLabel,
 }: TransactionItemProps) {
   const description = tx.description?.trim()
-  const categoryName = category?.name ?? 'Без категории'
+  const categoryName = category?.name ?? tx.categoryName ?? 'Без категории'
   const counterpartyUsername = tx.type === 'transfer'
     ? (!toAccount && tx.toAccountOwnerUsername) || (!account && tx.accountOwnerUsername)
     : undefined
@@ -131,12 +139,14 @@ export function TransactionItem({
   const item = (
       <TransactionListItem
         type={tx.type}
+        previousAmount={previousAmount}
+        beforeAmount={beforeAmount}
         category={category}
         title={title}
         meta={meta}
         amount={primaryAmount}
-        accessibleLabel={`${title}. ${meta}. ${TRANSACTION_TYPE_LABELS[tx.type]} ${displayAmount} ${tx.currency}${shared ? `. Доля пользователя ${userAmount} ${tx.currency}` : ''}${destinationAmount ? `. На счёт ${destinationAmount}` : ''}`}
-        onOpen={() => onEdit(tx.id)}
+        accessibleLabel={accessibleLabel ?? `${title}. ${meta}. ${TRANSACTION_TYPE_LABELS[tx.type]} ${displayAmount} ${tx.currency}${shared ? `. Доля пользователя ${userAmount} ${tx.currency}` : ''}${destinationAmount ? `. На счёт ${destinationAmount}` : ''}`}
+        onOpen={onEdit ? () => onEdit(tx.id) : undefined}
         amountDetails={<>
           {shared && (
             <span className="transaction-item__amount-meta">
@@ -145,7 +155,7 @@ export function TransactionItem({
             </span>
           )}
           {secondaryAmounts.map((secondaryAmount) => (
-            <span key={secondaryAmount} className="transaction-item__amount-meta">{secondaryAmount}</span>
+            <span key={secondaryAmount} className="transaction-item__amount-meta">{previousNativeAmount}{secondaryAmount}</span>
           ))}
           {!tx.readOnly && tx.type !== 'transfer' && tx.currency !== defaultCurrency && convertedAmount == null && (
             <span className="transaction-item__amount-meta">
@@ -181,7 +191,7 @@ export function TransactionItem({
       {onDelete && <IonItemOptions side="end">
         <IonItemOption
           color="primary"
-          onClick={() => onEdit(tx.id)}
+          onClick={() => onEdit?.(tx.id)}
           aria-label={`Изменить: ${title}`}
         >
           <IonIcon slot="start" icon={createOutline} />
@@ -212,7 +222,7 @@ function TransactionListIcon({ type, category }: { type?: TransactionType; categ
   </span>
 }
 
-export function TransactionListItem({ type, category, title, meta, amount, amountDetails, beforeAmount, children, accessibleLabel, onOpen }: {
+export function TransactionListItem({ type, category, title, meta, amount, amountDetails, beforeAmount, previousAmount, children, accessibleLabel, onOpen }: {
   type?: TransactionType
   category?: Category
   title: string
@@ -220,11 +230,30 @@ export function TransactionListItem({ type, category, title, meta, amount, amoun
   amount?: string
   amountDetails?: ReactNode
   beforeAmount?: ReactNode
+  previousNativeAmount?: ReactNode
+  previousAmount?: ReactNode
   children?: ReactNode
   accessibleLabel?: string
   onOpen?: () => void
 }) {
-  return <IonItem detail={false} lines="full" className="transaction-item" onClick={onOpen}>
+  const ref = useRef<HTMLIonItemElement>(null)
+  useEffect(() => {
+    const row = ref.current
+    if (!row || !row.querySelector('.draft-amount-before')) return
+    const observer = new ResizeObserver(() => {
+      const title = row.querySelector('h2')
+      const label = row.querySelector('.transaction-item__label')
+      if (!title || !label) return
+      const range = document.createRange()
+      range.selectNodeContents(title)
+      const spare = label.clientWidth - range.getBoundingClientRect().width - 12
+      const previous = [...row.querySelectorAll<HTMLElement>('.draft-amount-before')]
+      row.classList.toggle('transaction-item--hide-previous', previous.some(node => node.offsetWidth + 8 > spare))
+    })
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [])
+  return <IonItem ref={ref} detail={false} lines="full" className="transaction-item" onClick={onOpen}>
     {onOpen && <button type="button" className="transaction-item__open" aria-label={accessibleLabel} />}
     <TransactionListIcon type={type} category={category} />
     <IonLabel className="transaction-item__label">
@@ -236,7 +265,9 @@ export function TransactionListItem({ type, category, title, meta, amount, amoun
       {beforeAmount}
     </div>}
     {amount && <IonNote slot="end" className="transaction-item__amounts">
-      <span className={`transaction-item__amount transaction-item__amount--${type}`}>{amount}</span>
+      {previousAmount ? <span className="transaction-item__amount-line">
+        {previousAmount}<span className={`transaction-item__amount transaction-item__amount--${type}`}>{amount}</span>
+      </span> : <span className={`transaction-item__amount transaction-item__amount--${type}`}>{amount}</span>}
       {amountDetails}
     </IonNote>}
   </IonItem>

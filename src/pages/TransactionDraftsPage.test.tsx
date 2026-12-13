@@ -156,7 +156,7 @@ vi.mock('@ionic/react', () => ({
     onIonChange: NonNullable<typeof fixture.toggle>
   }) => {
     if (label) fixture.checkboxes.set(label, onIonChange)
-    else fixture.toggle = onIonChange
+    if (checked) fixture.toggle = onIonChange
     return <div aria-label={label} data-checked={checked}>{children}</div>
   },
 }))
@@ -182,6 +182,7 @@ const draft: TransactionDraft = {
 const render = (value = draft) => {
   fixture.rowStateIndex = 0
   fixture.rowActions = []
+  fixture.selectAll = undefined
   return renderToStaticMarkup(<DraftReview draft={value} userId="user" />)
 }
 const readable = (html: string) => html.replace(/[\u00a0\u202f]/g, ' ')
@@ -222,6 +223,8 @@ beforeEach(() => {
   fixture.failedMutation = -1
   fixture.trackRow = false
   fixture.rowState = []
+  fixture.rowStateIndex = 0
+  fixture.rowActions = []
   fixture.saveRow = undefined
 })
 
@@ -237,28 +240,44 @@ describe('Single transaction edit review', () => {
     }],
   }
 
-  it('opens the edit package and shows the values on both sides before confirmation', () => {
+  it('shows the field summary only after opening the editor', () => {
+    fixture.trackRow = true
+    expect(render(edit)).not.toContain('Раньше:')
+    fixture.rowActions[0]()
+    fixture.rowStateIndex = 0
+    const html = render(edit)
+    expect(html).toContain('data-open="true"')
+    expect(html).toContain('Раньше: 120 RUB · Продукты · Супермаркет')
+    expect(html).not.toContain('Изменено:')
+  })
+
+  it('shows current fields and only the previous amount in the list', () => {
     fixture.package = edit
     const html = readable(renderToStaticMarkup(<TransactionDraftPage />))
     expect(html).toContain('<h1>Правка транзакции</h1>')
-    expect(html).toContain('Супермаркет → Ужин')
-    expect(html).toContain('Продукты → Кафе')
-    expect(html).toContain('120 RUB → 125,125 RUB')
+    expect(html).not.toContain('Супермаркет')
+    expect(html).toContain('Ужин')
+    expect(html).not.toContain('draft-diff')
+    expect(html).toContain('Кафе')
+    expect(html).toContain('<del class="draft-amount-before">−120 ₽</del>')
+    expect(html).toContain('125,125 ₽')
     expect(fixture.submitted).not.toHaveBeenCalled()
   })
 
   it('shows a cleared description and an unchanged category without a redundant category comparison', () => {
     const html = render({ ...edit, proposals: [{ ...edit.proposals[0], after: { ...before, description: '' } }] })
-    expect(html).toContain('Супермаркет → —')
+    expect(html).not.toContain('Супермаркет')
+    expect(html).not.toContain('draft-change-summary')
     expect(html).not.toContain('Категория ·')
   })
 
-  it('shows a category change when the original category is empty and the new name is unavailable', () => {
+  it('does not add category comparisons when the new name is unavailable', () => {
     const html = render({ ...edit, proposals: [{
       ...edit.proposals[0], before: { ...before, categoryId: null, categoryName: null },
       after: { ...before, categoryId: 'dining', categoryName: undefined },
     }] })
-    expect(html).toContain('Категория · — → dining')
+    expect(html).not.toContain('<dt>Категория</dt>')
+    expect(html).not.toContain('draft-diff')
     expect(html).not.toContain('Описание ·')
   })
 
@@ -270,7 +289,7 @@ describe('Single transaction edit review', () => {
       ...edit.proposals[0], status: 'conflict', conflict, before: null, after: null,
     }] })
     expect(html).toContain(message)
-    expect(html).toContain('<button disabled="">Применить выбранное</button>')
+    expect(html).toContain('<button disabled="">Применить</button>')
     expect(html).not.toContain('Супермаркет')
   })
 })
@@ -278,7 +297,7 @@ describe('Single transaction edit review', () => {
 describe('Transaction draft balance review', () => {
   it('requests the selected pending rows and refreshes the amount when a row is unchecked', () => {
     const initial = readable(render())
-    expect(initial).toContain('Остаток после применения')
+    expect(initial).toContain('После применения')
     expect(initial).toContain('9 000 RUB')
     expect(initial).not.toContain('<input')
     expect(fixture.selection).toEqual({ version: 2, proposalIds: ['payment', 'refund'] })
@@ -294,8 +313,8 @@ describe('Transaction draft balance review', () => {
     }
     const html = render()
     expect(html).toContain('Транзакция уже изменена')
-    expect(html).toContain('<button disabled="">Применить выбранное</button>')
-    expect(html).not.toContain('<dl')
+    expect(html).toContain('<button disabled="">Применить</button>')
+    expect(html).not.toContain('9 000 RUB')
     expect(html).not.toContain('Пересчитать по текущим данным')
   })
 
@@ -341,7 +360,7 @@ describe('Transaction draft balance review', () => {
 
   it('calculates only for an open package with a selected operation', () => {
     fixture.omitted = new Set(['payment', 'refund'])
-    expect(render()).toContain('Выберите операции для расчёта остатка')
+    expect(render()).toContain('Выбрано 0 из 3')
     expect(fixture.queryEnabled).toBe(false)
     fixture.omitted.clear()
     expect(render({ ...draft, status: 'applied' })).toContain('Пакет применён')
@@ -349,14 +368,15 @@ describe('Transaction draft balance review', () => {
   })
 
   it('allows the original proposal actions only while a legacy draft is open', () => {
-    expect(render()).toContain('Вернуть')
-    expect(render({ ...draft, status: 'applied' })).not.toContain('Вернуть')
+    expect(render()).toContain('data-checked="false"')
+    expect(render()).toContain('aria-label="Выбрать операцию: Операция"')
+    expect(render({ ...draft, status: 'applied' })).not.toContain('Выбрать операцию:')
   })
 
   it('requires explicit confirmation before submitting only the selected rows', () => {
     fixture.omitted = new Set(['refund'])
     render()
-    fixture.actions.get('Применить выбранное')?.()
+    fixture.actions.get('Применить')?.()
     expect(fixture.submitted).not.toHaveBeenCalled()
     expect(fixture.alert).toHaveBeenCalledTimes(1)
     fixture.alert.mock.calls[0][0].buttons[1].handler()
@@ -369,7 +389,7 @@ describe('Transaction draft balance review', () => {
     const result: TransactionDraft = { ...draft, status: 'applied', proposals: [{ ...draft.proposals[0], status: 'applied' }] }
     fixture.confirm.mockResolvedValueOnce(result)
     render()
-    fixture.actions.get('Применить выбранное')?.()
+    fixture.actions.get('Применить')?.()
     fixture.alert.mock.calls[0][0].buttons[1].handler()
     await fixture.pendingMutation
     expect(fixture.confirm).toHaveBeenCalledWith('package', { version: 2, proposalIds: ['payment'] })
@@ -543,7 +563,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).toContain('Списание. −0,45. Нужно уточнить')
     expect(html).toContain('Зачисление. +0,45. Нужно уточнить')
     expect(html).toContain('−2,50 $')
-    expect(html).toContain('transaction-item__amount-meta">200 ₽')
+    expect(html).toContain('transaction-item__amount--transfer">200 ₽')
   })
 
   it('shows the daily net for the selected account including the debit side of a transfer', () => {
@@ -642,7 +662,7 @@ describe('Draft diagnostics and results', () => {
       position: 1, accountId: 'a', currency: 'RUB', signedAmount: 20, type: 'income', status: 'needs_clarification',
       selected: true, reasons: ['legacy_exclusion_needs_decision'], matches: [],
     }] } }
-    expect(readable(render(statement))).toMatch(/После импорта<\/dt><dd[^>]*>8 800 RUB<\/dd>/)
+    expect(readable(render(statement))).toMatch(/После применения<\/dt><dd[^>]*>8 800 RUB<\/dd>/)
     expect(fixture.queryEnabled).toBe(true)
     expect(fixture.estimateVersion).toBeUndefined()
     expect(fixture.actions.get('Применить')).toBeDefined()
@@ -661,31 +681,23 @@ describe('Draft diagnostics and results', () => {
     expect(fixture.estimateVersion).toBe(2)
   })
 
-  it('shows FIFO parts, both amounts, exchange rates, fees and the incomplete result', () => {
+  it('shows an automatic base-currency correction as an ordinary transaction without algorithm annotations', () => {
     const html = readable(render(costDraft))
-    expect(html).toContain('2 000 RUB')
-    expect(html).toContain('Предлагается 1 569,4118 RUB')
-    expect(html).not.toContain('5 000 AMD → 5 000 AMD')
-    expect(html).toContain('1 569,4118 RUB')
-    expect(html).toContain('3 200 AMD')
-    expect(html).toContain('1 RUB = 3,07692308 AMD')
-    expect(html).toContain('1 RUB = 3,2 AMD')
-    expect(html).toContain('40 RUB')
-    expect(html).toContain('Комиссия со счёта списания')
-    expect(html).toContain('600,0002 AMD')
-    expect(html).not.toContain('Без расчёта 0 AMD')
-    expect(html).toContain('Недостаточно истории пополнений')
-    expect(html).toContain('2 780,4118 RUB')
-    expect(html).toContain('−430,5882 RUB')
-    expect(html).toContain('Расходов без сопоставимой прежней суммы 1')
-    expect(html).toContain('до 4 знаков')
+    expect(html).toContain('transaction-item__amount--expense">−1 569,4118 ₽')
+    expect(html).toContain('transaction-item__amount-meta">−5 000 ֏')
+    expect(html).toContain('draft-amount-before">−2 000 ₽')
+    expect(html).not.toContain('FIFO')
+    expect(html).not.toContain('Комиссия со счёта')
+    expect(html).not.toContain('Разбивка по пополнениям')
+    expect(html).not.toContain('Итог предложений')
+    expect(html).toContain('summary-strip--values')
   })
 
   it('shows distinct stale history conflicts and offers to repeat FIFO on current data', () => {
     fixture.queryError = { isAxiosError: true, response: { status: 409, data: { conflicts: [{ proposalId: 'payment', reason: 'stale_cost_basis' }] } } }
     const html = render(costDraft)
     expect(html).toContain('История для расчёта изменилась')
-    expect(html).toContain('<button disabled="">Применить выбранное</button>')
+    expect(html).toContain('<button disabled="">Применить</button>')
     expect(html).toContain('Пересчитать по текущим данным')
   })
 
@@ -719,35 +731,23 @@ describe('Draft diagnostics and results', () => {
     expect(openLatest).toHaveBeenCalledWith('fresh-cost')
   })
 
-  it('uses the applied totals and shows the outcome of every row in history', () => {
+  it('shows the applied amount in history and hides the selection controls', () => {
     const final: TransactionDraft = { ...costDraft, status: 'applied', proposals: [
       { ...costDraft.proposals[0], status: 'applied' }, costDraft.proposals[1],
     ] }
     const html = readable(render(final))
-    expect(html).toContain('Фактический итог')
-    expect(html).toContain('1 569,4118 RUB')
-    expect(html).toContain('Стало 1 569,4118 RUB')
-    expect(html).not.toContain('2 780,4118 RUB')
-    expect(html).not.toContain('Расходов без сопоставимой прежней суммы')
-    expect(html).toContain('Применено')
-    expect(html).toContain('Пропущено')
+    expect(html).toContain('Пакет применён')
+    expect(html).toContain('−1 569,4118 ₽')
+    expect(html).not.toContain('Выбрать операцию:')
+    expect(html).not.toContain('Итог предложений')
   })
 
-  it('explains unconfirmed cost even for a fractional remainder and distinguishes fee evidence', () => {
-    const html = readable(render({ ...costDraft, diagnostics: undefined, proposals: [{
-      ...costDraft.proposals[0], diagnostics: {
-        baseCurrency: 'RUB', currency: 'AMD', knownBaseAmount: 100, unknownAmount: 0.0001, unchanged: true,
-        issues: [], parts: [{ amount: 50, baseAmount: 100, issues: [], sources: [
-          { transferId: 'a', date: '2026-12-05', feesConfirmed: true, fees: [] },
-          { transferId: 'b', date: '2026-12-05', feesConfirmed: false, fees: [{ expenseId: 'fee', currency: 'AMD', side: 'credit' }] },
-        ] }],
-      },
-    }, { ...draft.proposals[1], status: 'skipped' }] }))
-    expect(html).not.toContain('Итог предложений')
-    expect(html).toContain('Без расчёта 0,0001 AMD')
-    expect(html).toContain('Стоимость уже совпадает с расчётом')
-    expect(html.match(/Без отдельной комиссии/g)).toHaveLength(1)
-    expect(html).toContain('Комиссия со счёта пополнения · Сумма неизвестна')
+  it('keeps an unpriced correction out of selection without exposing technical provenance', () => {
+    const html = render({ ...costDraft, diagnostics: undefined, proposals: [costDraft.proposals[1]] })
+    expect(fixture.selection.proposalIds).toEqual([])
+    expect(html).not.toContain('FIFO')
+    expect(html).not.toContain('Комиссия')
+    expect(html).toContain('Выбрано 0 из 1')
   })
 
   it('shows a possible duplicate even with no prepared proposal and omits the detailed reconciliation', () => {
@@ -780,18 +780,18 @@ describe('Draft diagnostics and results', () => {
     } }
     fixture.projectedBalances = [{ accountId: 'a', accountName: 'Карта', currency: 'RUB', projected: '-90.0123' }]
     const html = readable(render(statement))
-    expect(html).toMatch(/После импорта<\/dt><dd[^>]*>−90,0123 RUB<\/dd>/)
+    expect(html).toMatch(/После применения<\/dt><dd[^>]*>−90,0123 RUB<\/dd>/)
     expect(html).toMatch(/Расходы<\/dt><dd[^>]*>110,0123 RUB<\/dd>/)
     expect(html).toMatch(/Доходы<\/dt><dd[^>]*>20 RUB<\/dd>/)
     expect(html).not.toContain('<select')
     expect(html).not.toContain('Сверка, итоги и остатки')
-    expect(html.indexOf('После импорта')).toBeLessThan(html.indexOf('Выбрать операцию: Покупка'))
+    expect(html.indexOf('После применения')).toBeLessThan(html.indexOf('Выбрать операцию: Покупка'))
 
     const report = statement.diagnostics as { rows: { selected: boolean }[] }
     const unselected = { ...statement, version: 3, diagnostics: { ...report, rows: report.rows.map(row => ({ ...row, selected: false })) } }
-    expect(readable(render(unselected))).toMatch(/После импорта<\/dt><dd[^>]*>—<\/dd>/)
+    expect(readable(render(unselected))).toMatch(/После применения<\/dt><dd[^>]*>—<\/dd>/)
     fixture.currentAccounts = [{ id: 'a', balance: { totalNative: 1000 } }]
-    expect(readable(render(unselected))).toMatch(/После импорта<\/dt><dd[^>]*>1 000 RUB<\/dd>/)
+    expect(readable(render(unselected))).toMatch(/После применения<\/dt><dd[^>]*>1 000 RUB<\/dd>/)
   })
 
   it.each([
@@ -840,7 +840,7 @@ describe('Draft diagnostics and results', () => {
     for (const title of ['Покупка', 'Поступление', 'Обмен', 'Оплата наличными']) {
       expect(allInitially).toContain(`Выбрать операцию: ${title}`)
     }
-    expect(allInitially).not.toContain('После импорта')
+    expect(allInitially).toContain('После применения')
     fixture.changeAccount?.({ detail: { value: 'a' } })
     const first = readable(render(statement))
     expect(first).toContain('880 RUB')
@@ -859,7 +859,7 @@ describe('Draft diagnostics and results', () => {
     const rows = report.rows.map(row => row.position === 3 ? { ...row, selected: false } : row)
     fixture.projectedBalances[1].projected = '1200'
     const withoutTransfer = readable(render({ ...statement, version: 3, diagnostics: { ...report, rows } }))
-    expect(withoutTransfer).toMatch(/После импорта<\/dt><dd[^>]*>1 200 AMD<\/dd>/)
+    expect(withoutTransfer).toMatch(/После применения<\/dt><dd[^>]*>1 200 AMD<\/dd>/)
     expect(withoutTransfer).toMatch(/Доходы<\/dt><dd[^>]*>200 AMD<\/dd>/)
     fixture.changeAccount?.({ detail: { value: 'c' } })
     const third = readable(render(statement))
@@ -873,7 +873,7 @@ describe('Draft diagnostics and results', () => {
     const all = readable(render(statement))
     expect(all).toContain('Выбрать операцию: Покупка')
     expect(all).toContain('Выбрать операцию: Поступление')
-    expect(all).not.toContain('После импорта')
+    expect(all).toContain('После применения')
   })
 
   it('shows the original amount as credit on the receiving account for a same-currency transfer', () => {
@@ -1051,7 +1051,7 @@ describe('Draft diagnostics and results', () => {
     fixture.actions.get('Отклонить')?.()
     expect(fixture.reject).not.toHaveBeenCalled()
     const dialog = fixture.alert.mock.calls[0][0]
-    expect(dialog.message).toBe('Черновик будет закрыт без импорта операций.')
+    expect(dialog.message).toBe('Черновик будет закрыт без применения изменений.')
     dialog.buttons[1].handler()
     await fixture.pendingMutation
     expect(fixture.reject).toHaveBeenCalledWith('package', 2)
@@ -1102,12 +1102,12 @@ describe('Draft diagnostics and results', () => {
     fixture.history = [{ ...costDraft, status: 'applied', appliedAt: '2026-12-11' }, { ...draft, id: 'bank' }]
     const html = renderToStaticMarkup(<TransactionDraftsPage view="history" />)
     expect(html).toContain('История черновиков')
-    expect(html).toContain('Фактическая стоимость расходов')
+    expect(html).toContain('Правка транзакций')
     expect(html).toContain('11 дек. 2026 г. · Применён')
     expect(html).toContain('href="/transaction-draft-packages/package"')
     expect(html).toContain('Черновик')
     fixture.package = costDraft
-    expect(renderToStaticMarkup(<TransactionDraftPage />)).toContain('Разбивка по пополнениям')
+    expect(readable(renderToStaticMarkup(<TransactionDraftPage />))).toContain('−1 569,4118 ₽')
     fixture.loadError = { isAxiosError: true, response: { status: 404 } }
     expect(renderToStaticMarkup(<TransactionDraftPage />)).toContain('Пакет недоступен')
     expect(renderToStaticMarkup(<TransactionDraftPage />)).not.toContain('Разбивка по пополнениям')
@@ -1139,15 +1139,128 @@ describe('mixed transaction packages', () => {
       { accountId: 'a', accountName: 'EUR-счёт', currency: 'EUR', amount: 10, date: '2026-01-01T00:00:00Z', baseCurrency: 'RUB', rate: 7 },
     ] } }
     const html = readable(render(statement))
-    expect(html).toContain('Добавление операции')
-    expect(html).toContain('Изменение операции')
-    expect(html).toContain('Удаление операции')
-    expect(html).toContain('Старое описание → Новое описание')
-    expect(html).toContain('100 RUB → 300 RUB')
+    expect(html).not.toContain('>Добавление<')
+    expect(html).not.toContain('>Изменение<')
+    expect(html).not.toContain('>Удаление<')
+    expect(html).not.toContain('Старое описание')
+    expect(html).not.toContain('draft-diff')
+    expect(html).toContain('Новое описание')
+    expect(html).toContain('<del class="draft-amount-before">−100 ₽</del>')
+    expect(html).toContain('300 ₽')
     expect(html).toContain('Лишняя запись')
-    expect(html).toContain('1 EUR = 7 RUB')
-    expect(html).toContain('Отклонить пакет')
-    fixture.actions.get('Применить выбранное')?.()
-    expect(fixture.alert.mock.calls[0][0].message).toContain('Добавить: 1. Изменить: 1. Пересчитать FIFO: 0. Удалить: 1.')
+    expect(html).not.toContain('1 EUR = 7 RUB')
+    expect(html).not.toContain('FIFO')
+    expect(html).toContain('>Отклонить<')
+    fixture.actions.get('Применить')?.()
+    expect(fixture.alert.mock.calls[0][0].message).toContain('Добавить: 1. Изменить: 1. Удалить: 1.')
   })
+})
+
+describe('unified draft transaction list', () => {
+  const before: Transaction = {
+    id: 'saved', accountId: 'a', accountName: 'Арцах', toAccountId: null, toAmount: null, type: 'expense', currency: 'EUR', amount: 22.58,
+    defaultCurrency: 'RUB', defaultCurrencyAmount: 2025.31, exchangeRate: null, categoryId: 'food', categoryName: 'Продукты', description: 'Suica',
+    date: '2026-11-25T00:00:00Z', createdAt: '2026-11-25T12:00:00Z', createdBy: 'user', shares: [], tags: [],
+  }
+  it.each(['transaction_batch', 'transaction_edit', 'expense_cost_recalculation'])('uses the standard row and compact diff for %s', source => {
+    const html = readable(render({ ...draft, source, proposals: [{ id: 'edit', kind: 'update', status: 'pending', before, after: { ...before, defaultCurrencyAmount: 2213.089 } }] }))
+    expect(html).toContain('draft-operation--update')
+    expect(html).toContain('Выбрано 1 из 1')
+    expect(html).toContain('Среда, 25 ноября')
+    expect(html).toContain('aria-label="Выбрать операцию: Suica"')
+    expect(html).toContain('<del class="draft-amount-before">−2 025,31 ₽</del>')
+    expect(html).toContain('2 213,089 ₽')
+    expect(html).not.toContain('22,58 EUR → 22,58 EUR')
+    expect(html).not.toContain('>Исключить<')
+  })
+
+  it('keeps duplicate rows distinct from additions in the bank list, including explicitly selected duplicates', () => {
+    const html = render({ ...draft, bankRowsEditable: true, proposals: [], diagnostics: { schemaVersion: 1, rows: [
+      { position: 1, status: 'selected', selected: true, type: 'expense', signedAmount: -10, currency: 'EUR', date: '2026-11-25', accountId: 'a', description: 'Новая', reasons: [], matches: [] },
+      { position: 2, status: 'already_accounted', selected: true, type: 'expense', signedAmount: -10, currency: 'EUR', date: '2026-11-25', accountId: 'a', description: 'Дубль', reasons: [], matches: [{ kind: 'row', reason: 'same_values', position: 1 }] },
+    ] } })
+    expect(html).toContain('draft-operation--create')
+    expect(html).toContain('draft-operation--duplicate')
+    expect(html).not.toContain('>Добавление<')
+    expect(html).not.toContain('draft-operation__status')
+  })
+})
+
+describe('shared draft summaries', () => {
+  it('totals multiple currencies, excludes internal transfers and includes external incoming transfers', () => {
+    fixture.currentAccounts = [{ id: 'a', balance: { totalNative: 0 } }, { id: 'b', balance: { totalNative: 0 } }]
+    fixture.currencyRates = [{ code: 'RUB', rateToUsd: 100 }, { code: 'EUR', rateToUsd: 2 }]
+    fixture.projectedBalances = [{ accountId: 'a', accountName: 'Карта', currency: 'RUB', projected: '300' }, { accountId: 'b', accountName: 'Евро', currency: 'EUR', projected: '10' }]
+    const row = { status: 'selected', selected: true, date: '2026-12-10', reasons: [], matches: [] }
+    const statement: TransactionDraft = { ...draft, proposals: [], bankRowsEditable: true, diagnostics: { schemaVersion: 1, rows: [
+      { ...row, position: 1, type: 'expense', signedAmount: -10, currency: 'RUB', accountId: 'a' },
+      { ...row, position: 2, type: 'income', signedAmount: 20, currency: 'EUR', accountId: 'b' },
+      { ...row, position: 3, type: 'transfer', signedAmount: -50, currency: 'RUB', accountId: 'a', toAccountId: 'b', toAmount: 1, toCurrency: 'EUR' },
+      { ...row, position: 4, type: 'transfer', signedAmount: -2, currency: 'EUR', accountId: 'foreign', toAccountId: 'b', toAmount: 2, toCurrency: 'EUR' },
+      { ...row, position: 5, type: 'expense', signedAmount: -3, currency: 'EUR', accountId: 'b', defaultCurrency: 'RUB', defaultCurrencyAmount: 400 },
+    ] } }
+    const html = readable(render(statement))
+    expect(html).toMatch(/После применения<\/dt><dd[^>]*>800 RUB<\/dd>/)
+    expect(html).toMatch(/Расходы<\/dt><dd[^>]*>410 RUB<\/dd>/)
+    expect(html).toMatch(/Доходы<\/dt><dd[^>]*>1 100 RUB<\/dd>/)
+    fixture.currencyRates = []
+    expect(readable(render(statement))).toMatch(/После применения<\/dt><dd[^>]*>—<\/dd>/)
+  })
+
+  it('counts one expense when amount and equivalent corrections target the same saved transaction', () => {
+    fixture.projectedBalances = [{ accountId: 'a', accountName: 'Евро', currency: 'EUR', projected: '100' }]
+    const before: Transaction = { id: 'saved', accountId: 'a', accountName: 'Евро', type: 'expense', currency: 'EUR', amount: 2,
+      defaultCurrency: 'RUB', defaultCurrencyAmount: 100, date: '2026-12-10', description: 'Кофе', toAccountId: null, toAmount: null, exchangeRate: null, categoryId: null, shares: [], tags: [], createdAt: '', createdBy: 'user' }
+    const amount = { ...before, amount: 4 }
+    const html = readable(render({ ...draft, source: 'transaction_batch', proposals: [
+      { id: 'native', kind: 'update', status: 'pending', before, after: amount },
+      { id: 'equivalent', kind: 'update', status: 'pending', before: amount, after: { ...amount, defaultCurrencyAmount: 300 }, costRecalculation: true },
+    ] }))
+    expect(html).toMatch(/Расходы<\/dt><dd[^>]*>4 EUR<\/dd>/)
+    expect(html).toContain('transactions-date-divider__total is-expense">−300 ₽')
+    expect(html).not.toContain('FIFO')
+  })
+})
+
+it('shows a known credit amount when the bank transaction type still needs clarification', () => {
+  const html = readable(render({ ...draft, proposals: [], diagnostics: { schemaVersion: 1, rows: [{
+    position: 1, status: 'needs_clarification', selected: false, description: 'Уточнить тип', signedAmount: -1,
+    currency: 'EUR', toCurrency: 'RUB', toAmount: 300, reasons: ['invalid_type'], matches: [],
+  }] } }))
+  expect(html).toContain('transaction-item__amount-meta">300 ₽')
+})
+
+it('does not invent a previous base-currency amount when the saved amount was unknown', () => {
+  const before: Transaction = { id: 'saved', accountId: 'a', type: 'expense', currency: 'EUR', amount: 2, description: 'Кофе',
+    defaultCurrency: null, defaultCurrencyAmount: null, date: '2026-12-10', toAccountId: null, toAmount: null, categoryId: null, exchangeRate: null, shares: [], tags: [], createdAt: '', createdBy: 'user' }
+  const html = readable(render({ ...draft, source: 'transaction_edit', proposals: [{ id: 'equivalent', kind: 'update', status: 'pending', before, after: { ...before, defaultCurrency: 'RUB', defaultCurrencyAmount: 300 } }] }))
+  expect(html).toContain('transaction-item__amount--expense">−300 ₽')
+  expect(html).toContain('transaction-item__amount-meta">−2 €')
+  expect(html).not.toContain('draft-amount-before')
+})
+
+it('restores an excluded proposal through the main checkbox and saves the explicit choice', async () => {
+  const restored: TransactionDraft = { ...draft, version: 3, proposals: draft.proposals.map(p => p.id === 'excluded' ? { ...p, status: 'pending' } : p) }
+  fixture.bankEdit.mockResolvedValueOnce(restored)
+  render()
+  fixture.checkboxes.get('Выбрать операцию: Операция')?.({ detail: { checked: true }, target: { checked: true } })
+  await fixture.pendingMutation
+  expect(fixture.bankEdit).toHaveBeenCalledWith('package', 'excluded', { version: 2, excluded: false })
+  expect(fixture.value).toHaveBeenCalledWith(['transaction-draft-packages', 'user', 'detail', 'package'], restored)
+  expect(fixture.confirm).not.toHaveBeenCalled()
+})
+
+it.each(['create', 'update', 'delete'] as const)('does not submit an unchecked %s action', kind => {
+  const tx = { id: 'saved', accountId: 'a', amount: 10, currency: 'RUB', type: 'expense', date: '2026-12-10', description: 'Операция', tags: [], shares: [] } as unknown as Transaction
+  const data: TransactionDraft = { ...draft, source: 'transaction_batch', proposals: [
+    { id: 'create', kind: 'create', status: 'pending', before: null, after: { ...tx, id: 'new', description: 'Новая' } },
+    { id: 'update', kind: 'update', status: 'pending', before: tx, after: { ...tx, description: 'Правка' } },
+    { id: 'delete', kind: 'delete', status: 'pending', before: { ...tx, id: 'deleted', description: 'Удаляемая' }, after: null },
+  ] }
+  render(data)
+  fixture.checkboxes.get(`Выбрать операцию: ${{ create: 'Новая', update: 'Правка', delete: 'Удаляемая' }[kind]}`)?.({ detail: { checked: false }, target: { checked: true } })
+  render(data)
+  fixture.actions.get('Применить')?.()
+  fixture.alert.mock.calls[fixture.alert.mock.calls.length - 1]?.[0].buttons[1].handler()
+  expect(fixture.submitted).toHaveBeenLastCalledWith({ version: draft.version, proposalIds: ['create', 'update', 'delete'].filter(id => id !== kind) })
 })

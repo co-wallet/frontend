@@ -128,7 +128,7 @@ function useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount, confir
     if (busy) return
     void presentAlert({
       header: 'Отклонить черновик?',
-      message: 'Черновик будет закрыт без импорта операций.',
+      message: 'Черновик будет закрыт без применения изменений.',
       buttons: [
         { text: 'Отмена', role: 'cancel' },
         { text: 'Отклонить', role: 'destructive', handler: reject },
@@ -180,7 +180,6 @@ export function useDraftReview(draft: TransactionDraft, userId: string, openLate
 }
 
 function mixedSummary(proposals: TransactionDraftProposal[]) {
-  const count = (kind: string) => proposals.filter(p => p.kind === kind && !p.costRecalculation).length
-  const costs = proposals.filter(p => p.costRecalculation).length
-  return `Добавить: ${count('create')}. Изменить: ${count('update')}. Пересчитать FIFO: ${costs}. Удалить: ${count('delete')}.`
+  const count = (kind: string) => proposals.filter(p => p.kind === kind).length
+  return `Добавить: ${count('create')}. Изменить: ${count('update')}. Удалить: ${count('delete')}.`
 }

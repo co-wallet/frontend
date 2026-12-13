@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { CreateTransactionDto, Transaction, TransactionType } from './transactions'
+import type { CreateTransactionDto, UpdateTransactionDto, Transaction, TransactionType } from './transactions'
 
 export interface TransactionDraftSummary {
   id: string
@@ -50,7 +50,8 @@ export interface BankDraftRowEdit {
   shares?: CreateTransactionDto['shares']
 }
 
-export type ProposalChange = { excluded: boolean } | { create: CreateTransactionDto }
+export type DraftTransactionUpdate = UpdateTransactionDto & { type: TransactionType; currency: string; exchangeRate?: number; clearFields: string[] }
+export type ProposalChange = { excluded: boolean } | { create: CreateTransactionDto } | { update: DraftTransactionUpdate }
 
 export type BankRowChange = { row: BankDraftRowEdit } | { excluded: boolean }
 

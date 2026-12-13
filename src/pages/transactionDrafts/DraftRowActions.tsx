@@ -7,7 +7,7 @@ import { BankDraftEditor } from './BankDraftEditor'
 import type { BankDraftRow } from './BankDraftReview'
 
 export type DraftRowChange = { position: number; change: BankRowChange } | { proposalId: string; change: ProposalChange }
-type ProposalActions = { proposalId: string; canEdit: boolean; canExclude: boolean; canRestore: boolean }
+type ProposalActions = { proposalId: string; kind: TransactionDraftProposal['kind']; canEdit: boolean; canExclude: boolean; canRestore: boolean }
 type RowTarget = { position: number; canEdit: true } | ProposalActions
 
 function rowActions({ row, proposal, bankEditable, readOnly }: DraftRowActionProps): RowTarget | undefined {
@@ -17,9 +17,9 @@ function rowActions({ row, proposal, bankEditable, readOnly }: DraftRowActionPro
 }
 
 function proposalActions(proposal?: TransactionDraftProposal): ProposalActions | undefined {
-  if (!proposal || proposal.kind === 'review' || proposal.status === 'applied') return undefined
+  if (!proposal || proposal.status === 'applied') return undefined
   return {
-    canEdit: proposal.kind === 'create' && proposal.status === 'pending' && !!proposal.after,
+    kind: proposal.kind, canEdit: proposal.kind !== 'delete' && !!(proposal.after ?? proposal.before),
     canExclude: proposal.status !== 'excluded', canRestore: proposal.status === 'excluded', proposalId: proposal.id,
   }
 }
@@ -36,11 +36,16 @@ function correction(target: RowTarget, value: BankDraftRowEdit, old?: Transactio
   if ('position' in target) return { position: target.position, change: { row: value } }
   const { accountId, toAccountId, toAmount, type, signedAmount, currency, date, description, categoryId, tags,
     defaultCurrency, defaultCurrencyAmount, shares } = value
-  return { proposalId: target.proposalId, change: { create: {
+  const fields = {
     accountId, toAccountId, toAmount, type, amount: Math.abs(signedAmount), currency, date: `${date}T00:00:00Z`, description,
     categoryId: categoryId === undefined && type === old?.type ? old.categoryId : categoryId,
     tags: tags ?? old?.tags.map(tag => tag.name), defaultCurrency, defaultCurrencyAmount, shares,
-  } } }
+  }
+  if (target.kind === 'create') return { proposalId: target.proposalId, change: { create: fields } }
+  const update = { ...fields, exchangeRate: value.exchangeRate }
+  const clearFields = (['toAccountId', 'toAmount', 'categoryId', 'defaultCurrency', 'defaultCurrencyAmount', 'exchangeRate'] as const)
+    .filter(key => update[key] == null)
+  return { proposalId: target.proposalId, change: { update: { ...update, categoryId: update.categoryId ?? undefined, clearFields } } }
 }
 
 export function DraftRowActions(props: DraftRowActionProps) {
@@ -95,16 +100,17 @@ function RowDialog({ dialog, row, proposal, busy, userId, details }: {
 }) {
   const { open, error, close, dismiss, submit } = dialog
   const target = dialog.request?.target
+  const record = proposal?.after ?? proposal?.before
   if (!target) return <IonModal isOpen={open} onDidDismiss={dismiss}>
     <IonHeader className="entity-form-header"><IonToolbar>
       <IonButtons slot="start"><IonButton onClick={close}>Закрыть</IonButton></IonButtons>
-      <IonTitle size="small">Операция из выписки</IonTitle>
+      <IonTitle size="small">Операция черновика</IonTitle>
     </IonToolbar></IonHeader>
     <AppContent className="transaction-form-content">{details}</AppContent>
   </IonModal>
-  return <BankDraftEditor row={row} tx={proposal?.after} userId={userId} saving={busy} error={error} open={open}
-    close={close} dismiss={dismiss} save={value => void submit(correction(target, value, proposal?.after))}
-    details={row?.matches.length ? details : undefined} />
+  return <BankDraftEditor row={row} tx={record} userId={userId} saving={busy} error={error} open={open}
+    close={close} dismiss={dismiss} save={value => void submit(correction(target, value, record))}
+    details={proposal || row?.matches.length ? details : undefined} />
 }
 
 function ProposalButtons({ target, busy, edit, change }: { target: ProposalActions; busy: boolean; edit: () => void; change: (excluded: boolean) => void }) {
