@@ -60,7 +60,7 @@ it('renders incoming transfers with editable common fields', () => {
   expect(markup).toContain('Сохранить')
   expect(markup).toContain('Дата')
   expect(markup).toContain('Описание')
-  expect(markup).not.toContain('Удалить транзакцию')
+  expect(markup).toContain('Удалить транзакцию')
   expect(markup).not.toContain('Добавить тег...')
 })
 

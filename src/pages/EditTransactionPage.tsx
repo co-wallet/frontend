@@ -545,7 +545,7 @@ export function EditTransactionPage() {
             </IonButton>
           </div>
 
-          {!tx.readOnly && <IonButton
+          <IonButton
             expand="block"
             color="danger"
             fill="outline"
@@ -553,9 +553,9 @@ export function EditTransactionPage() {
             onClick={() => setShowDeleteAlert(true)}
           >
             Удалить транзакцию
-          </IonButton>}
+          </IonButton>
 
-          {!tx.readOnly && <IonAlert
+          <IonAlert
             isOpen={showDeleteAlert}
             onDidDismiss={() => setShowDeleteAlert(false)}
             header="Удалить транзакцию?"
@@ -564,7 +564,7 @@ export function EditTransactionPage() {
               { text: 'Отмена', role: 'cancel' },
               { text: 'Удалить', role: 'destructive', handler: () => deleteMutation.mutate() },
             ]}
-          />}
+          />
         </div>
       </AppContent>
     </IonPage>

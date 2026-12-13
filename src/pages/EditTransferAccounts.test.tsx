@@ -138,7 +138,7 @@ describe('editing foreign transfer destinations', () => {
     expect(dto).not.toHaveProperty('tags')
     expect(dto).not.toHaveProperty('shares')
     expect(dto).not.toHaveProperty('accountId')
-    expect(markup).not.toContain('Удалить транзакцию')
+    expect(markup).toContain('Удалить транзакцию')
   })
 })
 

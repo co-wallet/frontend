@@ -15,7 +15,8 @@ export type DraftConflictReason = 'access_changed' | 'stale_transaction' | 'inva
 
 export interface TransactionDraftProposal {
   id: string
-  kind: 'create' | 'update' | 'review'
+  kind: 'create' | 'update' | 'delete' | 'review'
+  costRecalculation?: boolean
   status: 'pending' | 'excluded' | 'applied' | 'skipped' | 'conflict'
   conflict?: DraftConflictReason
   before: Transaction | null
@@ -25,6 +26,7 @@ export interface TransactionDraftProposal {
 }
 
 export interface TransactionDraft extends TransactionDraftSummary {
+  scenarioCost?: { baseCurrency: string; expenses: number; inputProposalIds: string[]; openingBalances: { accountId: string; accountName: string; currency: string; amount: number; date: string; baseCurrency: string; rate: number }[] }
   proposals: TransactionDraftProposal[]
   diagnostics?: unknown
   bankRowsEditable?: boolean
@@ -109,5 +111,5 @@ export const transactionDraftsApi = {
     const { data } = await apiClient.patch<TransactionDraft>(`${packagePath(id)}/bank-rows/${position}`, { version, ...change })
     return data
   },
-  refreshExpenseCost: (id: string, version: number) => postDraftAction(id, 'refresh-expense-cost', { version }),
+  refreshExpenseCost: (id: string, version: number, proposalIds?: string[]) => postDraftAction(id, 'refresh-expense-cost', { version, ...(proposalIds ? { proposalIds } : {}) }),
 }

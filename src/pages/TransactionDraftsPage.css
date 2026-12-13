@@ -277,3 +277,10 @@
     margin-inline-end: .25rem;
   }
 }
+
+.transaction-drafts__changes { width: 100%; min-width: 0; margin: 8px 0; }
+.transaction-drafts__changes dl { display: grid; gap: 8px; margin: 8px 0; }
+.transaction-drafts__changes dl > div { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr); gap: 8px; }
+.transaction-drafts__changes dt { color: var(--ion-color-medium); }
+.transaction-drafts__changes dd { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.transaction-drafts__changes--delete > strong { color: var(--ion-color-danger); }

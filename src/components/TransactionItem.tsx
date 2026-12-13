@@ -178,7 +178,7 @@ export function TransactionItem({
     <IonItemSliding>
       {item}
 
-      {!tx.readOnly && onDelete && <IonItemOptions side="end">
+      {onDelete && <IonItemOptions side="end">
         <IonItemOption
           color="primary"
           onClick={() => onEdit(tx.id)}
