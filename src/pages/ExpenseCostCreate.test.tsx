@@ -110,20 +110,16 @@ beforeEach(() => {
   render()
 })
 
-it('shows FIFO cost and parts without sending a preview as the manual amount', async () => {
+it('fills the base currency field without sending the preview as a manual override', async () => {
   expect(controls.query?.enabled ?? false).toBe(false)
   expect(controls.header!.disabled).toBe(true)
   input('Сумма (AMD)', '5000')
   await expectPreview('amd', '2026-12-05', 5000)
   const markup = show({ data: calculated })
-  expect(markup).toContain('По истории пополнений')
-  expect(markup).toMatch(/1\s529,41 RUB/)
-  expect(markup).not.toContain('Известная стоимость')
-  expect(markup).toContain('Разбивка по пополнениям')
-  expect(markup).toMatch(/3\s200 AMD.*1\s000 RUB/)
-  expect(markup).toMatch(/1\s800 AMD.*529,4118 RUB/)
-  expect(markup).not.toContain('текущему курсу')
-  expect(markup).not.toContain('1 RUB =')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('1529.4118')
+  expect(markup).not.toContain('По истории пополнений')
+  expect(markup).not.toContain('Разбивка по пополнениям')
+  expect(markup).not.toContain('Укажите сумму, если хотите заменить расчёт вручную.')
   expect(controls.header!.disabled).toBe(false)
   controls.header!.onSubmit()
   expect(controls.mutate.mock.calls[0][0]).not.toHaveProperty('defaultCurrencyAmount')
@@ -131,8 +127,10 @@ it('shows FIFO cost and parts without sending a preview as the manual amount', a
 
 it('starts a fresh calculation for date, amount and account changes', async () => {
   input('Сумма (AMD)', '5000')
-  expect(show({ data: calculated })).toMatch(/1\s529,41 RUB/)
-  expect(input('Дата', '2026-12-03')).not.toContain('529,41 RUB')
+  show({ data: calculated })
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('1529.4118')
+  input('Дата', '2026-12-03')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('')
   await expectPreview('amd', '2026-12-03', 5000)
   input('Сумма (AMD)', '3000')
   await expectPreview('amd', '2026-12-03', 3000)
@@ -145,67 +143,51 @@ it('starts a fresh calculation for date, amount and account changes', async () =
   expect(controls.query?.enabled ?? false).toBe(false)
 })
 
-it('shows missing history and ambiguous fees and saves only an explicitly entered amount', () => {
+it('keeps incomplete cost empty and saves an explicitly entered amount', () => {
   input('Сумма (AMD)', '5000')
   const markup = show({ data: {
     ...calculated, storageBaseAmount: undefined, unknownAmount: 1800,
     issues: [{ code: 'insufficient_history' }, { code: 'fee_link_uncertain' }],
   } })
-  expect(markup).toContain('Недостаточно истории пополнений')
-  expect(markup).toContain('Нужно уточнить связь комиссии с переводом')
+  expect(markup).not.toContain('Недостаточно истории пополнений')
+  expect(markup).not.toContain('Нужно уточнить связь комиссии с переводом')
   expect(controls.fields.get('Сумма в RUB')!.value).toBe('')
   controls.header!.onSubmit()
   expect(controls.mutate.mock.calls[0][0]).not.toHaveProperty('defaultCurrencyAmount')
-  expect(input('Сумма в RUB', '1500,1234')).toContain('Используется ручная сумма')
+  input('Сумма в RUB', '1500,1234')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('1500,1234')
   controls.header!.onSubmit()
   expect(controls.mutate.mock.calls[1][0]).toMatchObject({ defaultCurrency: 'RUB', defaultCurrencyAmount: 1500.1234 })
   expect(input('Сумма в RUB', '')).not.toContain('Используется ручная сумма')
 })
 
-it('shows once the separate fee included in a priced lot', () => {
+it('preserves manual edits while preview refreshes and returns to automatic after clearing', () => {
   input('Сумма (AMD)', '5000')
-  const markup = show({ data: {
-    ...calculated, storageBaseAmount: 1569.4118,
-    parts: [{ ...calculated.parts[0], baseAmount: 1040, sources: [{
-      transferId: 'transfer', date: '2026-12-02', feesConfirmed: false,
-      fees: [{ expenseId: 'fee', amount: 40, currency: 'RUB', side: 'debit' }],
-    }] }, calculated.parts[1]],
-  } })
-  expect(markup).toMatch(/1\s569,41 RUB/)
-  expect(markup.match(/Комиссия со счёта списания · 40 RUB/g)).toHaveLength(1)
-  expect(markup).not.toContain('Без отдельной комиссии')
-})
-
-it('distinguishes confirmed no-fee sources from unknown portions', () => {
-  input('Сумма (AMD)', '5000')
-  const markup = show({ data: {
-    ...calculated, unknownAmount: 1, storageBaseAmount: undefined,
-    parts: [{ ...calculated.parts[0], sources: [
-      { transferId: 'transfer-1', date: '2026-12-02T00:00:00Z', feesConfirmed: true, fees: [] },
-      { transferId: 'transfer-2', date: '2026-12-04T00:00:00Z', feesConfirmed: false, fees: [] },
-    ] }],
-  } })
-  expect(markup).toContain('Перевод от 2026-12-02')
-  expect(markup).toContain('Перевод от 2026-12-04')
-  expect(markup.match(/Без отдельной комиссии/g)).toHaveLength(1)
-  expect(markup).toContain('Без расчёта 1 AMD')
+  show({ data: calculated })
+  input('Сумма в RUB', '1500,1234')
+  show({ data: { ...calculated, storageBaseAmount: 1569.4118 } })
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('1500,1234')
+  expect(input('Сумма в RUB', '')).not.toContain('Используется ручная сумма')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('1569.4118')
+  input('Сумма (AMD)', '')
+  expect(controls.query!.enabled).toBe(false)
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('')
 })
 
 it('lets the server recalculate if preview is loading or fails, while rejecting invalid explicit amounts', () => {
   input('Сумма (AMD)', '0,50')
   expect(controls.query!.enabled).toBe(true)
   const fetching = show({ isFetching: true })
-  expect(fetching).toContain('Рассчитываем стоимость по истории')
-  expect(fetching).toContain('aria-busy="true"')
+  expect(fetching).not.toContain('Рассчитываем стоимость по истории')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('')
   expect(controls.header!.disabled).toBe(false)
   const failed = show({ isError: true })
-  expect(failed).toContain('Сервер повторит его при сохранении')
-  expect(failed).toContain('aria-busy="false"')
+  expect(failed).not.toContain('Сервер повторит его при сохранении')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('')
   expect(controls.query!.retry).toBe(false)
-  controls.retryPreview!()
-  expect(controls.refetch).toHaveBeenCalledOnce()
   expect(controls.header!.disabled).toBe(false)
-  expect(input('Сумма в RUB', '0,50')).toContain('Используется ручная сумма')
+  input('Сумма в RUB', '0,50')
+  expect(controls.fields.get('Сумма в RUB')!.value).toBe('0,50')
   expect(controls.header!.disabled).toBe(false)
   input('Сумма в RUB', '.')
   expect(controls.header!.disabled).toBe(true)
