@@ -106,14 +106,14 @@ it('fills the recognized amount and builds a corrected signed row after the miss
   expect(fixture.submit).toBeUndefined()
   field('Счёт', 'rub')
   field('Дата', '2026-12-06')
-  field('Это отдельная операция', true)
+  expect(render()).not.toContain('Это отдельная операция')
   render()
   field('Сумма · RUB', '51,13786')
   field('Описание', 'Кофейня')
   render()
   fixture.submit?.()
   expect(fixture.save).toHaveBeenCalledWith({ accountId: 'rub', currency: 'RUB', type: 'expense', date: '2026-12-06',
-    signedAmount: -51.1378, description: 'Кофейня', includePossibleDuplicate: true, categoryId: null, tags: [] })
+    signedAmount: -51.1378, description: 'Кофейня', categoryId: null, tags: [] })
   const closing = render({ open: false })
   expect(closing).toContain('data-open="false"')
 })
@@ -141,7 +141,7 @@ it('prefills an existing transfer and requires two different accounts and an amo
   render({ tx })
   fixture.submit?.()
   expect(fixture.save.mock.lastCall?.[0]).toEqual({ accountId: 'rub', currency: 'RUB', type: 'income', date: '2026-12-06',
-    signedAmount: 100, description: '', includePossibleDuplicate: false, categoryId: null, tags: [] })
+    signedAmount: 100, description: '', categoryId: null, tags: [] })
 })
 
 it('reports account loading and errors and disables dismissal during a save', () => {

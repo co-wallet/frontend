@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { IonButton, IonCheckbox, IonInput, IonItem, IonLabel, IonList, IonModal, IonNote, IonSelect, IonSelectOption } from '@ionic/react'
+import { IonButton, IonInput, IonItem, IonLabel, IonList, IonModal, IonNote, IonSelect, IonSelectOption } from '@ionic/react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { accountsApi, type Account, type AccountMember } from '@/api/accounts'
 import { categoriesApi, type CategoryType } from '@/api/categories'
@@ -171,9 +171,9 @@ function changeValue<K extends keyof BankDraftForm>(previous: BankDraftForm, key
   return next
 }
 
-function BankDraftFormFields({ data, status, values, update, reportingCurrency, possibleDuplicate, onPendingTag }: {
+function BankDraftFormFields({ data, status, values, update, reportingCurrency, onPendingTag }: {
   data: LoadedBankDraft; status: ReturnType<typeof getFormStatus>; values: BankDraftForm; update: UpdateField;
-  reportingCurrency?: string; possibleDuplicate: boolean; onPendingTag: (tag: string) => void;
+  reportingCurrency?: string; onPendingTag: (tag: string) => void;
 }) {
   const { accounts, accountQuery, source, destination, categoryType, categories, members, membersQuery } = data
   return <>
@@ -191,8 +191,7 @@ function BankDraftFormFields({ data, status, values, update, reportingCurrency, 
         className={invalidClass(status.errors.date)} onIonInput={event => update('date', event.detail.value ?? '')} required /></IonItem>
       <TransactionDescriptionInput value={values.description} maxLength={2000} invalid={status.errors.description}
         onChange={value => update('description', value)} />
-      {possibleDuplicate && <IonItem><IonCheckbox checked={values.includePossibleDuplicate}
-        onIonChange={event => update('includePossibleDuplicate', event.detail.checked)}>Это отдельная операция</IonCheckbox></IonItem>}
+
     </IonList>
     <div className="entity-form-tags">
       <IonLabel className="entity-form-field-label">Теги</IonLabel>
@@ -233,7 +232,7 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
       <FormLoadStatus query={accountQuery} label="счета" />
       {error && <p role="alert">{error}</p>}
       <form className="bank-draft-form" onSubmit={submit}>
-        <BankDraftFormFields data={data} status={status} values={values} update={update} possibleDuplicate={row?.status === 'possible_duplicate'}
+        <BankDraftFormFields data={data} status={status} values={values} update={update}
           reportingCurrency={showReporting ? reportingCurrency : undefined} onPendingTag={value => { pendingTag.current = value }} />
       </form>
       {details}

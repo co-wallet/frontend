@@ -759,7 +759,7 @@ describe('Draft diagnostics and results', () => {
     expect(html).not.toContain('Сверка с выпиской')
     expect(html).not.toContain('Итоги выписки по валютам')
     expect(html).not.toContain('Выбрать все')
-    expect(fixture.queryEnabled).toBe(true)
+    expect(fixture.queryEnabled).toBe(false)
   })
 
   it('shows a compact summary for the selected amounts and the projected balance of one account', () => {
