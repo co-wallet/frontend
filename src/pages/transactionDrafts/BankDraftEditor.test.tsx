@@ -7,6 +7,7 @@ import type { BankDraftRow } from './BankDraftReview'
 
 const fixture = vi.hoisted(() => ({
   state: undefined as unknown,
+  options: new Map<string, string[]>(),
   ref: { current: '' },
   handlers: new Map<string, (event: { detail: { value?: string; checked?: boolean } }) => void>(),
   pending: false,
@@ -28,6 +29,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: fixture.failed ? undefined : {
     categories: [{ id: 'food', name: 'Продукты' }],
     'account-members': [{ userId: 'first', username: 'Аня', defaultShare: .6 }, { userId: 'second', username: 'Борис', defaultShare: .4 }],
+    'transfer-accounts': [{ id: 'foreign', name: 'Чужой', currency: 'RUB', ownerUsername: 'other' }],
     currencies: [{ code: 'USD', rateToUsd: 1 }, { code: 'RUB', rateToUsd: 80 }],
     accounts: [
     { id: 'rub', name: 'Карта', currency: 'RUB', accessMode: fixture.shared ? 'shared' : 'personal' }, { id: 'amd', name: 'Кошелёк', currency: 'AMD' },
@@ -35,9 +37,10 @@ vi.mock('@tanstack/react-query', () => ({
   ] }[queryKey[0]], isPending: fixture.pending, isError: fixture.failed }),
 }))
 vi.mock('@/components/layout/AppContent', () => ({ AppContent: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
-vi.mock('@/components/AccountSelect', () => ({ AccountSelect: ({ label, value, invalid, onChange }: {
-  label: string; value: string; invalid?: boolean; onChange: (id: string) => void;
+vi.mock('@/components/AccountSelect', () => ({ AccountSelect: ({ label, value, invalid, onChange, accounts }: {
+  accounts: { id: string }[]; label: string; value: string; invalid?: boolean; onChange: (id: string) => void;
 }) => {
+  fixture.options.set(label, accounts.map(account => account.id))
   fixture.handlers.set(label, event => onChange(event.detail.value ?? ''))
   return <div aria-label={label} aria-invalid={invalid || undefined} data-selected={value} />
 } }))
@@ -94,6 +97,7 @@ beforeEach(() => {
   fixture.state = undefined
   fixture.ref.current = ''
   fixture.handlers.clear()
+  fixture.options.clear()
   fixture.pending = false
   fixture.failed = false
   fixture.shared = false
@@ -232,4 +236,39 @@ it('keeps editable category, tags, currency amounts and custom shares on a ready
     categoryId: null, tags: ['дом', 'работа'], defaultCurrency: 'USD', defaultCurrencyAmount: 2.5, exchangeRate: .025,
     shares: [{ userId: 'first', amount: 65 }, { userId: 'second', amount: 35 }],
   }))
+})
+
+it('allows external transfer sources and destinations with ordinary transfer restrictions', () => {
+ render({ row: { ...row, type: 'transfer', accountId: 'rub', toAccountId: 'foreign', date: '2026-12-08' } })
+ expect(fixture.options.get('Счёт')).toContain('foreign')
+ expect(fixture.options.get('Счёт зачисления')).toContain('foreign')
+ expect(fixture.submit).toBeDefined()
+ field('Счёт', 'foreign')
+ render()
+ expect(fixture.options.get('Счёт зачисления')).not.toContain('foreign')
+ expect(fixture.submit).toBeUndefined()
+ field('Счёт', 'rub')
+ render()
+ expect(fixture.submit).toBeUndefined()
+ field('Счёт', 'foreign')
+ render()
+ field('Счёт зачисления', 'rub')
+ render()
+ expect(fixture.submit).toBeDefined()
+ fixture.submit?.()
+ expect(fixture.save.mock.lastCall?.[0]).toMatchObject({ accountId: 'foreign', toAccountId: 'rub', signedAmount: -42.5 })
+ expect(fixture.save.mock.lastCall?.[0]).not.toHaveProperty('tags')
+ expect(fixture.save.mock.lastCall?.[0]).not.toHaveProperty('defaultCurrency')
+ field('Тип операции', 'expense')
+ render()
+ expect(fixture.options.get('Счёт')).not.toContain('foreign')
+ expect(render()).toContain('aria-label="Счёт" aria-invalid="true" data-selected=""')
+ expect(fixture.submit).toBeUndefined()
+})
+
+it('prevents external destinations from shared sources', () => {
+ fixture.shared = true
+ render({ row: { ...row, type: 'transfer', accountId: 'rub', toAccountId: 'foreign', date: '2026-12-08' } })
+ expect(fixture.options.get('Счёт зачисления')).not.toContain('foreign')
+ expect(fixture.submit).toBeUndefined()
 })
