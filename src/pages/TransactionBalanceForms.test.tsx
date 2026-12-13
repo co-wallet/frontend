@@ -51,14 +51,17 @@ describe.each([AddTransactionPage, EditTransactionPage])('%s', (Page) => {
   })
 })
 
-it('renders incoming transfers as a detail view without editable fields', () => {
+it('renders incoming transfers with editable common fields', () => {
   viewState.readOnly = true
+  viewState.type = 'transfer'
   const markup = renderToStaticMarkup(<EditTransactionPage />)
   viewState.readOnly = false
-  expect(markup).toContain('Входящий перевод')
-  expect(markup).toContain('90 EUR')
-  expect(markup).not.toContain('Сохранить')
-  expect(markup).not.toContain('ion-input')
+  viewState.type = 'expense'
+  expect(markup).toContain('Сохранить')
+  expect(markup).toContain('Дата')
+  expect(markup).toContain('Описание')
+  expect(markup).not.toContain('Удалить транзакцию')
+  expect(markup).not.toContain('Добавить тег...')
 })
 
 it('offers an account selector while editing an expense', () => {

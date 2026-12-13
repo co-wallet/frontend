@@ -141,7 +141,8 @@ export function EditTransactionPage() {
 
   const accountCurrency = selectedAccount?.currency ?? tx?.currency ?? ''
   const sourceId = accountId || tx?.accountId || ''
-  const availableDestinations = transferDestinationAccounts(accounts, externalAccounts, sourceId)
+  const availableDestinations = tx?.readOnly ? accounts
+    : transferDestinationAccounts(accounts, externalAccounts, sourceId)
   const destinationAccounts = [
     ...availableDestinations,
     ...(tx?.toAccountId && sourceId === tx.accountId && !availableDestinations.some((a) => a.id === tx.toAccountId)
@@ -206,7 +207,7 @@ export function EditTransactionPage() {
   })
 
   function handleSubmit() {
-    if (tx?.readOnly || !amountValid || !sharesValid || !accountsValid || !transferAmountValid) return
+    if (!tx || !amountValid || !sharesValid || !accountsValid || !transferAmountValid) return
 
     const pendingTrimmed = pendingTagRef.current.trim().toLowerCase()
     const allTags = pendingTrimmed && !tags.includes(pendingTrimmed)
@@ -236,7 +237,7 @@ export function EditTransactionPage() {
       }))
     }
 
-    updateMutation.mutate(dto)
+    updateMutation.mutate(tx.readOnly ? recipientTransferPatch(dto) : dto)
   }
 
   function renderCurrencyRate() {
@@ -293,16 +294,6 @@ export function EditTransactionPage() {
     )
   }
 
-  if (tx.readOnly) {
-    return <IonPage><PageHeader title="Входящий перевод" />
-      <AppContent backHref="/transactions"><IonList>
-        <IonItem><IonLabel>{transferAccountLabel(tx.accountName ?? 'Счёт', tx.accountOwnerUsername)} → {transferAccountLabel(tx.toAccountName ?? 'Счёт', accounts.some((a) => a.id === tx.toAccountId) ? undefined : tx.toAccountOwnerUsername)}</IonLabel></IonItem>
-        <IonItem><IonLabel>Всего поступило</IonLabel><IonNote slot="end">{tx.toAmount ?? tx.amount} {tx.toCurrency}</IonNote></IonItem>
-        <IonItem><IonLabel>{tx.date.slice(0, 10)}</IonLabel></IonItem>
-        {tx.description && <IonItem><IonLabel>{tx.description}</IonLabel></IonItem>}
-      </IonList><IonNote className="entity-form-note">Изменить или удалить перевод могут участники исходного счёта.</IonNote></AppContent>
-    </IonPage>
-  }
 
   return (
     <IonPage>
@@ -311,7 +302,7 @@ export function EditTransactionPage() {
       <AppContent backHref="/transactions" className="transaction-form-content">
         <div>
           <IonList>
-            <AccountSelect
+            {tx.readOnly ? <IonItem><IonLabel>Со счёта</IonLabel><IonNote>{transferAccountLabel(tx.accountName ?? 'Счёт', tx.accountOwnerUsername)}</IonNote></IonItem> : <AccountSelect
               label={tx.type === 'transfer' ? 'Со счёта' : 'Счёт'}
               value={accountId || tx.accountId}
               accounts={[
@@ -319,7 +310,7 @@ export function EditTransactionPage() {
                 ...accounts.filter((a) => tx.type !== 'transfer' || a.id !== toAccountId),
               ]}
               onChange={changeAccount}
-            />
+            />}
             {tx.type === 'transfer' && <AccountSelect
               label="На счёт"
               value={toAccountId}
@@ -445,12 +436,12 @@ export function EditTransactionPage() {
           </IonList>
 
           {/* Tags */}
-          <div style={{ padding: '8px 0' }}>
+          {!tx.readOnly && <div style={{ padding: '8px 0' }}>
             <IonLabel style={{ fontSize: '0.875rem', fontWeight: 500, display: 'block', marginBottom: 4 }}>
               Теги
             </IonLabel>
             <TagInput value={tags} onChange={setTags} onPendingChange={(v) => { pendingTagRef.current = v }} />
-          </div>
+          </div>}
 
           {/* Shares */}
           {isShared && members.length > 1 && (
@@ -554,7 +545,7 @@ export function EditTransactionPage() {
             </IonButton>
           </div>
 
-          <IonButton
+          {!tx.readOnly && <IonButton
             expand="block"
             color="danger"
             fill="outline"
@@ -562,9 +553,9 @@ export function EditTransactionPage() {
             onClick={() => setShowDeleteAlert(true)}
           >
             Удалить транзакцию
-          </IonButton>
+          </IonButton>}
 
-          <IonAlert
+          {!tx.readOnly && <IonAlert
             isOpen={showDeleteAlert}
             onDidDismiss={() => setShowDeleteAlert(false)}
             header="Удалить транзакцию?"
@@ -573,9 +564,13 @@ export function EditTransactionPage() {
               { text: 'Отмена', role: 'cancel' },
               { text: 'Удалить', role: 'destructive', handler: () => deleteMutation.mutate() },
             ]}
-          />
+          />}
         </div>
       </AppContent>
     </IonPage>
   )
+}
+
+function recipientTransferPatch(dto: UpdateTransactionDto): UpdateTransactionDto {
+ return { amount: dto.amount, toAmount: dto.toAmount, toAccountId: dto.toAccountId, description: dto.description ?? '', date: dto.date }
 }

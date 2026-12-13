@@ -11,7 +11,7 @@ const controls = vi.hoisted(() => ({
   pickers: new Map<string, ComponentProps<typeof AccountSelect>>(),
   save: undefined as undefined | { onClick: () => void; disabled: boolean },
   external: [] as { id: string; name: string; currency: string; icon: null; ownerUsername: string }[],
-  error: false, readOnly: false,
+  error: false, readOnly: false, loading: false,
   query: undefined as undefined | { enabled: boolean; queryFn: () => unknown },
   mutate: vi.fn(), lookup: vi.fn(), refetch: vi.fn(),
 }))
@@ -28,12 +28,12 @@ vi.mock('@/api/accounts', () => ({ accountsApi: { transferAccounts: controls.loo
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (options: { queryKey: string[]; enabled: boolean; queryFn: () => unknown }) => {
     if (options.queryKey[0] === 'transfer-accounts') controls.query = options
-    return { isLoading: false, isError: options.queryKey[0] === 'transfer-accounts' && controls.error, refetch: controls.refetch,
+    return { isLoading: options.queryKey[0] === 'transactions' && controls.loading, isError: options.queryKey[0] === 'transfer-accounts' && controls.error, refetch: controls.refetch,
       data: options.queryKey[0] === 'accounts' ? [
         { id: 'source', name: 'Личная', currency: 'USD', accessMode: 'personal' },
         { id: 'shared', name: 'Общая', currency: 'USD', accessMode: 'shared' },
       ] : options.queryKey[0] === 'transfer-accounts' ? controls.external
-      : options.queryKey[0] === 'transactions' ? {
+      : options.queryKey[0] === 'transactions' ? controls.loading ? undefined : {
         id: 'tx', accountId: 'source', accountName: 'Личная', accountOwnerUsername: 'sender',
         toAccountId: 'original', toAccountName: 'Карта', toAccountOwnerUsername: 'wallet_demo', toCurrency: 'USD',
         type: 'transfer', currency: 'USD', amount: 100, toAmount: null, date: '2026-10-12', shares: [], tags: [], readOnly: controls.readOnly,
@@ -75,6 +75,7 @@ beforeEach(() => {
   ]
   controls.error = false
   controls.readOnly = false
+  controls.loading = false
   controls.save = undefined
   render()
 })
@@ -123,12 +124,25 @@ describe('editing foreign transfer destinations', () => {
     expect(controls.save!.disabled).toBe(false)
   })
 
-  it('shows foreign owner logins in read-only transfer details without enabling edits', () => {
+  it('allows incoming transfer edits without source metadata or deletion', () => {
     controls.readOnly = true
     const markup = render()
     expect(markup).toContain('Личная · @sender')
-    expect(markup).toContain('Карта · @wallet_demo')
+    expect(controls.save).toBeDefined()
     expect(controls.query!.enabled).toBe(false)
-    expect(controls.pickers.size).toBe(0)
+    expect(controls.pickers.has('Со счёта')).toBe(false)
+    expect(controls.pickers.has('На счёт')).toBe(true)
+    controls.save!.onClick()
+    const dto = controls.mutate.mock.calls[0][0]
+    expect(dto).toMatchObject({ amount: 100, date: '2026-10-12T00:00:00Z', description: '' })
+    expect(dto).not.toHaveProperty('tags')
+    expect(dto).not.toHaveProperty('shares')
+    expect(dto).not.toHaveProperty('accountId')
+    expect(markup).not.toContain('Удалить транзакцию')
   })
+})
+
+it('shows loading before a transaction is available', () => {
+ controls.loading = true
+ expect(render()).toContain('ion-spinner')
 })
