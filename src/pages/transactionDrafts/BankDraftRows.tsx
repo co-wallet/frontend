@@ -1,16 +1,17 @@
-import { IonCheckbox, IonItemGroup, IonList } from '@ionic/react'
+import { IonItemGroup, IonList } from '@ionic/react'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { DraftConflictReason, TransactionDraft } from '@/api/transactionDrafts'
-import { categoriesApi, type Category } from '@/api/categories'
+import { type Category } from '@/api/categories'
 import { currenciesApi, type Currency } from '@/api/currencies'
-import { TransactionListItem } from '@/components/TransactionItem'
+import { DraftOperationRow, type DraftOperationKind } from './DraftOperationRow'
+import { useDraftCategories } from './useDraftCategories'
 import { TransactionDateDivider } from '@/components/TransactionDateDivider'
 import { formatCurrencyAmount, formatTransactionDate, transactionAmountInCurrency,
   TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
 import { bankRowReasons, bankRowSelected, bankRowStatus, bankTransferCredit,
-  bankTransferIsIncoming, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
+  bankTransferIsIncoming, bankSourceAmountIsInvalid, type BankDraftEntry, type BankDraftRow } from './BankDraftReview'
 import { DraftRowActions } from './DraftRowActions'
 import { BankSavedMatchButton } from './BankSavedMatchButton'
 import type { useDraftReview } from './useDraftReview'
@@ -52,51 +53,42 @@ function RowDetails({ row, title, meta, amount, conflict }: {
   </div>
 }
 
-function BankRowCheckbox({ row, title, review }: { row: BankDraftRow; title: string; review: ReviewControls }) {
-  const selected = bankRowSelected(row)
-  return <div className="bank-draft__selection">
-    <IonCheckbox aria-label={`Выбрать операцию: ${title}`} checked={selected} disabled={review.busy}
-      onIonChange={event => {
-        const checked = event.detail.checked
-        event.target.checked = selected
-        void review.saveRow({ position: row.position, change: { excluded: !checked } }).catch(() => undefined)
-      }} />
-  </div>
-}
-
 function TransferCredit({ facts: { toCurrency, toAmount, currency } }: Pick<BankDraftEntry, 'facts'>) {
   if (!toCurrency || toCurrency === currency || toAmount == null) return null
   return <span className="transaction-item__amount-meta">{formatCurrencyAmount(toAmount, toCurrency)}</span>
 }
 
-function BankRowContent({ entry, display, category, conflict, selectable, review, open, matchButton }: {
+function BankRowContent({ entry, display, category, conflict, selectable, review, open, matchButton, rates, accountId }: {
   entry: BankDraftEntry; display: ReturnType<typeof rowDisplay>; category?: Category; conflict?: string; selectable: boolean;
-  review: ReviewControls; open?: () => void; matchButton?: ReactNode;
+  review: ReviewControls; open?: () => void; matchButton?: ReactNode; rates: Currency[]; accountId?: string;
 }) {
   const { row, facts } = entry
   const { tags, incoming, ...fields } = display
   const statusTitle = bankRowStatus(row)
   const description = [fields.title, fields.meta, fields.amount, ...tags.map(tag => `#${tag}`), statusTitle, conflict]
   const highlighted = open && ((row.status === 'needs_clarification' && statusTitle) || conflict)
-  return <div className={`bank-draft__row${matchButton ? ' bank-draft__row--saved-match' : ''}${highlighted ? ' bank-draft__row--review' : ''}`}>
-    {selectable && <BankRowCheckbox row={row} title={fields.title} review={review} />}
-    <TransactionListItem {...fields} category={category} onOpen={open} accessibleLabel={description.filter(Boolean).join('. ')}
-      beforeAmount={matchButton} amountDetails={incoming ? undefined : <TransferCredit facts={facts} />}>
-      {!!tags.length && <p className="transaction-item__tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</p>}
-    </TransactionListItem>
-  </div>
+  const variant = bankVariant(entry, !!highlighted)
+  return <DraftOperationRow {...fields} variant={variant} category={category} onOpen={open} record={bankRecord(entry)} currencies={rates} accountId={accountId}
+    accessibleLabel={description.filter(Boolean).join('. ')}
+    className={`${matchButton ? 'bank-draft__row--saved-match' : ''}${highlighted ? ' bank-draft__row--review' : ''}`}
+    selection={selectable ? { checked: bankRowSelected(row), disabled: review.busy,
+      change: checked => { void review.saveRow({ position: row.position, change: { excluded: !checked } }).catch(() => undefined) },
+    } : undefined}
+    beforeAmount={matchButton} amountDetails={incoming ? undefined : <TransferCredit facts={facts} />}>
+    {!!tags.length && <p className="transaction-item__tags">{tags.map(tag => <span key={tag}>#{tag}</span>)}</p>}
+  </DraftOperationRow>
 }
 
-function BankRow({ entry, accountId, draft, review, userId, conflictTitles, categories }: Omit<BankDraftRowsProps, 'entries'> & {
-  entry: BankDraftEntry; categories: Map<string, Category>;
+function BankRow({ entry, accountId, draft, review, userId, conflictTitles, categories, rates }: Omit<BankDraftRowsProps, 'entries'> & {
+  entry: BankDraftEntry; categories: Map<string, Category>; rates: Currency[];
 }) {
   const { row, facts, proposal } = entry
   const category = categories.get(facts.categoryId ?? '')
   const display = rowDisplay(entry, category, accountId)
-  const reason = review.conflicts.get(row.position) ?? (proposal && (review.conflicts.get(proposal.id) ?? proposal.conflict))
+  const reason = rowConflict(entry, review)
   const conflict = reason && conflictTitles[reason]
   const selectable = !!draft.bankRowsEditable && reason !== 'access_changed'
-  const content = { entry, display, category, conflict, selectable, review }
+  const content = { entry, display, category, conflict, selectable, review, rates, accountId }
 
   if (draft.status !== 'draft') return <BankRowContent {...content} selectable={false} />
   const matchButton = reason !== 'access_changed' && row.matches.some(match => match.kind === 'transaction') &&
@@ -131,7 +123,7 @@ function sourceDayMovement(facts: BankDraftEntry['facts']): DayMovement | undefi
   if (!accountId || signedAmount == null || !currency || reasons?.includes('invalid_amount')) return
   return {
     accountId, currency, amount: type === 'transfer' ? -Math.abs(signedAmount) : signedAmount,
-    defaultCurrency: facts.defaultCurrency ?? null, defaultCurrencyAmount: facts.defaultCurrencyAmount ?? null,
+    defaultCurrency: orNull(facts.defaultCurrency), defaultCurrencyAmount: orNull(facts.defaultCurrencyAmount),
   }
 }
 
@@ -178,16 +170,42 @@ export function BankDraftRows({ entries, ...props }: BankDraftRowsProps) {
   const { data: currencies = [] } = useQuery({
     queryKey: ['currencies', currencyCodes], queryFn: () => currenciesApi.list(currencyCodes), enabled: currencyCodes.length > 1, staleTime: 60_000,
   })
-  const expenses = useQuery({ queryKey: ['categories', 'expense'], queryFn: () => categoriesApi.list('expense') })
-  const income = useQuery({ queryKey: ['categories', 'income'], queryFn: () => categoriesApi.list('income') })
-  const categories = new Map([...(expenses.data ?? []), ...(income.data ?? [])].map(category => [category.id, category]))
+  const categories = useDraftCategories()
   const applied = props.draft.status === 'applied'
   const shown = applied ? entries.filter(({ row }) => row.status === 'applied') : entries
 
   return <IonList className="bank-draft__list" aria-label="Операции пакета">
     {groupsByDate(shown, applied, props.accountId, defaultCurrency, currencies).map(({ date, items, total }) => <IonItemGroup key={date}>
       <TransactionDateDivider label={date ? formatTransactionDate(date) : 'Без даты'} total={total} currency={defaultCurrency} />
-      {items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} />)}
+      {items.map(entry => <BankRow key={entry.row.position} entry={entry} {...props} categories={categories} rates={currencies} />)}
     </IonItemGroup>)}
   </IonList>
+}
+
+function bankVariant({ row }: BankDraftEntry, warning: boolean): DraftOperationKind {
+  if (row.status === 'possible_duplicate' || row.status === 'already_accounted' || row.matches.length > 0) return 'duplicate'
+  return warning ? 'review' : 'create'
+}
+
+function bankRecord({ facts, proposal }: BankDraftEntry) {
+  if (!facts.type || !facts.signedAmount || !facts.currency || bankSourceAmountIsInvalid(facts.reasons)) return undefined
+  return {
+    ...bankRecordMeta(proposal), type: facts.type, amount: Math.abs(facts.signedAmount), currency: facts.currency,
+    accountId: orEmpty(facts.accountId), accountName: facts.accountName, toAccountId: orNull(facts.toAccountId), toAccountName: facts.toAccountName,
+    toAmount: orNull(facts.toAmount), toCurrency: facts.toCurrency, categoryId: orNull(facts.categoryId), categoryName: facts.categoryName,
+    description: orNull(facts.description), date: orEmpty(facts.date), createdBy: '', createdAt: '',
+    exchangeRate: orNull(facts.exchangeRate), defaultCurrency: orNull(facts.defaultCurrency), defaultCurrencyAmount: orNull(facts.defaultCurrencyAmount),
+  }
+}
+
+function orNull<T>(value: T | undefined) { return value ?? null }
+function orArray<T>(value: T[] | undefined) { return value ?? [] }
+function orEmpty(value: string | undefined) { return value ?? '' }
+
+function bankRecordMeta(proposal?: BankDraftEntry['proposal']) {
+  const saved = proposal?.after
+  return { ...(saved ?? {}), id: orEmpty(saved?.id), shares: orArray(saved?.shares), tags: orArray(saved?.tags) }
+}
+function rowConflict({ row, proposal }: BankDraftEntry, review: ReviewControls) {
+  return review.conflicts.get(row.position) ?? (proposal && (review.conflicts.get(proposal.id) ?? proposal.conflict))
 }

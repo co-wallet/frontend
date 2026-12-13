@@ -98,10 +98,11 @@ it('submits corrections by position and keeps the editor open on error', async (
 })
 
 it('limits editing to eligible rows and allows rejected proposals to be restored', () => {
-  expect(render({ proposal: { ...proposal, kind: 'update' } })).not.toContain('Исправить')
+  expect(render({ proposal: { ...proposal, kind: 'update' } })).toContain('Исправить')
+  expect(render({ proposal: { ...proposal, kind: 'delete' } })).not.toContain('Исправить')
   expect(render({ proposal: { ...proposal, status: 'pending', after: null } })).not.toContain('Исправить')
   const rejected = render({ proposal: { ...proposal, status: 'excluded' } })
-  expect(rejected).not.toContain('Исправить')
+  expect(rejected).toContain('Исправить')
   expect(rejected).not.toContain('Исключить')
   expect(rejected).toContain('Вернуть')
   expect(render({ proposal: undefined, bankEditable: false,
@@ -116,4 +117,18 @@ it('excludes and restores proposals in drafts that use proposal actions', () => 
   fixture.buttons.get('Вернуть')?.()
   expect(fixture.save).toHaveBeenNthCalledWith(1, { proposalId: 'legacy', change: { excluded: true } })
   expect(fixture.save).toHaveBeenNthCalledWith(2, { proposalId: 'legacy', change: { excluded: false } })
+})
+
+it('saves every field of an updated proposal without changing its operation kind', async () => {
+  const props = { proposal: { ...proposal, kind: 'update' as const } }
+  render(props)
+  fixture.open?.()
+  render(props)
+  fixture.submit?.({ ...corrected, categoryId: null, tags: [], exchangeRate: 2 })
+  await Promise.resolve()
+  expect(fixture.save).toHaveBeenCalledWith({ proposalId: 'legacy', change: { update: {
+    accountId: 'rub', amount: 42.5, currency: 'RUB', type: 'expense', date: '2026-12-05T00:00:00Z',
+    description: 'Кофе', tags: [], exchangeRate: 2,
+    clearFields: ['toAccountId', 'toAmount', 'categoryId', 'defaultCurrency', 'defaultCurrencyAmount'],
+  } } })
 })

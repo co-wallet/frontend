@@ -187,10 +187,6 @@
   --background: transparent;
 }
 
-.bank-draft__selection + .transaction-item {
-  --padding-start: 0;
-}
-
 .bank-draft__details {
   margin-block: 1rem;
   overflow-wrap: anywhere;
@@ -261,21 +257,6 @@
     text-transform: none;
   }
 
-  .bank-draft__row .transaction-item__label h2,
-  .bank-draft__row .transaction-item__label p {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-}
-
-@media (max-width: 380px) {
-  .bank-draft__row .transaction-item > [slot="start"] {
-    margin-inline-end: .5rem;
-  }
-
-  .bank-draft__row .transaction-item__label {
-    margin-inline-end: .25rem;
-  }
 }
 
 .transaction-drafts__changes { width: 100%; min-width: 0; margin: 8px 0; }
@@ -284,3 +265,73 @@
 .transaction-drafts__changes dt { color: var(--ion-color-medium); }
 .transaction-drafts__changes dd { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .transaction-drafts__changes--delete > strong { color: var(--ion-color-danger); }
+
+/* Drafts add selection and action color to the existing transaction row. */
+.draft-operation {
+  --draft-action-rgb: var(--ion-color-primary-rgb);
+  background: rgba(var(--draft-action-rgb), .055);
+  box-shadow: inset 3px 0 rgba(var(--draft-action-rgb), .9);
+  transition: background-color 160ms ease;
+}
+
+.draft-operation--update { background: var(--ion-item-background, var(--ion-background-color)); }
+.draft-operation--create { --draft-action-rgb: var(--ion-color-success-rgb); }
+.draft-operation--delete { --draft-action-rgb: var(--ion-color-danger-rgb); }
+.draft-operation--duplicate { --draft-action-rgb: var(--account-icon-color-purple-rgb); }
+.draft-operation--review { --draft-action-rgb: var(--ion-color-warning-rgb); }
+
+.draft-operation__body { flex: 1; min-width: 0; }
+.draft-operation__details { margin: -2px 12px 12px 56px; }
+.draft-operation__details:empty { display: none; }
+
+.draft-operation--delete .transaction-item__amount {
+  color: var(--transaction-secondary-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.draft-operation .bank-draft__selection ion-checkbox { padding: 0; min-height: 44px; min-width: 44px; }
+.draft-operation__details .transaction-item__tags { margin: 0; color: var(--transaction-tag-text); font-size: .8125rem; }
+
+.draft-amount-before {
+  display: inline-flex;
+  align-items: baseline;
+  color: color-mix(in srgb, var(--transaction-secondary-text) 70%, transparent);
+  font-size: .8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-decoration-thickness: 1px;
+}
+/* A zero-width character in the current amount's font aligns both baselines. */
+.draft-amount-before::after {
+  content: '\200b';
+  font-size: var(--draft-current-amount-font-size, 1rem);
+  line-height: 1.35;
+}
+.draft-operation .transaction-item__amount-meta { --draft-current-amount-font-size: .8125rem; }
+.transaction-item__amount-meta .draft-amount-before { font-size: .75rem; }
+.draft-change-summary { color: var(--transaction-secondary-text); font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.draft-selection-count { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.draft-selection-count ion-button { min-height: 44px; margin: 0; font-size: .75rem; }
+
+@media (prefers-reduced-motion: reduce) { .draft-operation { transition: none; } }
+@media (max-width: 480px) {
+  .draft-operation__details { margin-inline-start: 48px; margin-inline-end: 10px; }
+}
+
+.draft-operation .transaction-item__amount-line { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 8px; font-size: 1rem; line-height: 1.35; }
+
+/* Old values occupy only spare title space, never displace the current amount. */
+.draft-operation .transaction-item__amount-line,
+.draft-operation .transaction-item__amount-meta { position: relative; }
+.draft-operation .draft-amount-before {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 0;
+  white-space: nowrap;
+}
+.transaction-item--hide-previous .draft-amount-before { visibility: hidden; }
+.draft-operation .transaction-item__before-amount { align-self: flex-start; margin-block: 0; }
+
+@media (max-width: 380px) {
+  .draft-operation .transaction-item__amount-line { font-size: .9375rem; --draft-current-amount-font-size: .9375rem; }
+}

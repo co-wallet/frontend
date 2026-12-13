@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { accountsApi } from '@/api/accounts'
 import type { Transaction } from '@/api/transactions'
-import type { TransactionDraft, TransactionDraftProposal } from '@/api/transactionDrafts'
+import type { TransactionDraftProposal } from '@/api/transactionDrafts'
 import { TRANSACTION_TYPE_LABELS, formatTransactionDate } from '@/lib/transactionList'
 import { transferAccountLabel } from '@/lib/transferAccounts'
 import { draftMoney } from './draftMoney'
-import { ExpenseCostProposal } from './ExpenseCostReview'
 
 function useMemberNames(record: Transaction | null) {
   return useQuery({
@@ -17,57 +16,42 @@ function useMemberNames(record: Transaction | null) {
 
 type Member = { userId: string; username: string }
 
-function transactionFields(tx: Transaction | null, members: Member[]) {
+function transactionFields(tx: Transaction | null, members: Member[], money = draftMoney) {
   if (!tx) return []
   const shares = shareLabel(tx, members)
-  const credit = creditLabel(tx)
+  const credit = creditLabel(tx, money)
   return [
     ['Тип', TRANSACTION_TYPE_LABELS[tx.type]],
     ['Счёт', accountLabel(tx.accountName, tx.accountOwnerUsername)],
     ['Счёт зачисления', destinationLabel(tx)],
     ['Дата', formatTransactionDate(tx.date.slice(0, 10))],
     ['Валюта', tx.currency],
-    ['Сумма', draftMoney(tx.amount, tx.currency)],
+    ['Сумма', money(tx.amount, tx.currency)],
     ['Сумма зачисления', credit],
-    ['Категория', textLabel(tx.categoryName)],
+    ['Категория', textLabel(tx.categoryName ?? tx.categoryId)],
     ['Описание', textLabel(tx.description)],
     ['Теги', tagsLabel(tx)],
     ['Базовая валюта', textLabel(tx.defaultCurrency)],
-    ['Сумма в базовой валюте', reportingLabel(tx)],
+    ['Сумма в базовой валюте', reportingLabel(tx, money)],
     ['Курс', rateLabel(tx)],
     ['Доли', textLabel(shares)],
     ['Распределение', shareMode(tx)],
   ]
 }
 
-export function TransactionChangeReview({ proposal, omitFields = [] }: { proposal: TransactionDraftProposal; omitFields?: string[] }) {
+export function TransactionChangeReview({ proposal }: { proposal: TransactionDraftProposal }) {
   const beforeMembers = useMemberNames(proposal.before)
   const afterMembers = useMemberNames(proposal.after)
-  if (proposal.costRecalculation) return <div><strong>Пересчёт FIFO</strong><ExpenseCostProposal proposal={proposal} /></div>
   const before = transactionFields(proposal.before, beforeMembers)
   const after = transactionFields(proposal.after, afterMembers)
-  const title = { create: 'Добавление операции', update: 'Изменение операции', delete: 'Удаление операции', review: 'Проверка операции' }[proposal.kind]
   const rows = changedRows(proposal.kind, before, after)
-  const visibleRows = rows.filter(([label]) => !omitFields.includes(label))
-  if (proposal.kind === 'update' && !visibleRows.length) return null
+  const previous = new Map(before.map(([label, value]) => [label, value]))
+  if (proposal.kind === 'update') return rows.length ? <p className="draft-change-summary" aria-label="Прежние значения">
+    Раньше: {rows.map(([label]) => previous.get(label) ?? '—').join(' · ')}
+  </p> : null
   return <div className={`transaction-drafts__changes${proposal.kind === 'delete' ? ' transaction-drafts__changes--delete' : ''}`}>
-    <strong>{title}</strong>
-    <dl>{visibleRows.map(([label, value]) => <div key={label}>
-      <dt>{label}</dt><dd>{proposal.kind === 'update' && <>{before.find(([key]) => key === label)?.[1] ?? '—'} → </>}{value}</dd>
-    </div>)}</dl>
+    <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   </div>
-}
-
-export function ScenarioCostAssumptions({ draft }: { draft: TransactionDraft }) {
-  const scenario = draft.scenarioCost
-  if (!scenario) return null
-  return <section className="transaction-drafts__section">
-    <h2>Основания расчёта FIFO</h2>
-    <p>Расходов в расчёте: {scenario.expenses}. Валюта: {scenario.baseCurrency}.</p>
-    {scenario.openingBalances.map(opening => <p key={opening.accountId}>
-      Стартовый остаток · {opening.accountName}: {draftMoney(opening.amount, opening.currency)} · {formatTransactionDate(opening.date.slice(0, 10))}. Курс: 1 {opening.currency} = {opening.rate} {opening.baseCurrency}.
-    </p>)}
-  </section>
 }
 
 function textLabel(value?: string | null) { return value || '—' }
@@ -75,8 +59,8 @@ function accountLabel(name?: string, owner?: string) { return transferAccountLab
 function destinationLabel(tx: Transaction) { return tx.toAccountId ? accountLabel(tx.toAccountName, tx.toAccountOwnerUsername) : '—' }
 function tagsLabel(tx: Transaction) { return textLabel((tx.tags ?? []).map(tag => `#${tag.name}`).sort().join(', ')) }
 function rateLabel(tx: Transaction) { return tx.exchangeRate == null ? '—' : String(tx.exchangeRate) }
-function reportingLabel(tx: Transaction) { return tx.defaultCurrencyAmount != null && tx.defaultCurrency ? draftMoney(tx.defaultCurrencyAmount, tx.defaultCurrency) : '—' }
-function creditLabel(tx: Transaction) { return tx.type === 'transfer' ? draftMoney(tx.toAmount ?? tx.amount, tx.toCurrency ?? tx.currency) : '—' }
+function reportingLabel(tx: Transaction, money = draftMoney) { return tx.defaultCurrencyAmount != null && tx.defaultCurrency ? money(tx.defaultCurrencyAmount, tx.defaultCurrency) : '—' }
+function creditLabel(tx: Transaction, money = draftMoney) { return tx.type === 'transfer' ? money(tx.toAmount ?? tx.amount, tx.toCurrency ?? tx.currency) : '—' }
 function shareMode(tx: Transaction) { return (tx.shares?.length ?? 0) ? ((tx.shares ?? []).some(share => share.isCustom) ? 'Вручную' : 'По умолчанию') : '—' }
 function shareLabel(tx: Transaction, members: Member[]) {
   return [...(tx.shares ?? [])].sort((a, b) => a.userId.localeCompare(b.userId))
