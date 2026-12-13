@@ -16,6 +16,7 @@ import { BankDraftSelection, bankDraftEntries, bankDraftSource, bankReport, type
 import { BankDraftRows } from './transactionDrafts/BankDraftRows'
 import { ExpenseCostProposal, ExpenseCostSummary, expenseCostSource } from './transactionDrafts/ExpenseCostReview'
 import { DraftRowActions } from './transactionDrafts/DraftRowActions'
+import { TransactionChangeReview, ScenarioCostAssumptions } from './transactionDrafts/TransactionChangeReview'
 import { draftMoney } from './transactionDrafts/draftMoney'
 import { detailKey, draftsKey, useDraftReview } from './transactionDrafts/useDraftReview'
 import './TransactionDraftsPage.css'
@@ -144,6 +145,7 @@ export function DraftReview({ draft, userId, openLatest, onBankClosed }: DraftRe
   const report = bankReport(draft)
   if (report) return <BankDraftPackage draft={draft} report={report} review={review} userId={userId} />
   return <div className="transaction-drafts__review">
+    <ScenarioCostAssumptions draft={draft} />
     <DraftOverview draft={draft} chosen={review.chosen} />
     <ReviewRows draft={draft} userId={userId} review={review} />
     <ReviewProblems draft={draft} review={review} />
@@ -194,6 +196,7 @@ function DraftOverview({ draft, chosen }: { draft: TransactionDraft; chosen: Tra
   const applied = draft.status === 'applied'
   return <>
     {applied && <p role="status">Пакет применён{draft.appliedAt && ` · ${DATE.format(new Date(draft.appliedAt))}`}</p>}
+    {draft.status === 'rejected' && <p role="status">Пакет отклонён</p>}
     {draft.source === expenseCostSource && <ExpenseCostSummary draft={draft} />}
     {draft.source === bankDraftSource && <BankDraftSelection applied={applied}
       proposals={applied ? draft.proposals.filter(p => p.status === 'applied') : chosen} />}
@@ -219,8 +222,9 @@ function ReviewRow({ draft, review, proposal, userId }: ReviewSectionProps & { p
   return <IonItem>
     <div className="transaction-drafts__item">
       <ProposalSelector proposal={proposal} review={review} fifo={fifo} open={draft.status === 'draft'} />
+      {draft.source === 'transaction_batch' && <TransactionChangeReview proposal={proposal} />}
       {fifo && <ExpenseCostProposal proposal={proposal} />}
-      {draft.source === transactionEditSource && <EditedTextFields proposal={proposal} />}
+      {draft.source === transactionEditSource && <><EditedTextFields proposal={proposal} /><TransactionChangeReview proposal={proposal} omitFields={['Описание', 'Категория', 'Сумма']} /></>}
       {draft.status === 'draft' && <DraftRowActions proposal={proposal} bankEditable={false}
         userId={userId} busy={review.busy} save={review.saveRow} />}
     </div>
@@ -237,7 +241,7 @@ function ProposalSelector({ proposal, review, fifo, open }: {
 }
 
 function staleCost(draft: TransactionDraft, review: ReviewControls) {
-  if (draft.status !== 'draft' || draft.source !== expenseCostSource) return false
+  if (draft.status !== 'draft' || (draft.source !== expenseCostSource && !draft.scenarioCost)) return false
   const reasons = [...draft.proposals.map(proposal => proposal.conflict), ...review.conflicts.values()]
   return reasons.some(reason => reason === 'stale_cost_basis' || reason === 'stale_transaction')
 }
@@ -269,6 +273,7 @@ function DraftConfirmation({ review }: { review: ReviewControls }) {
     <DraftBalancePreview review={review} />
     {(review.balances.isError || review.confirm.isError) && <ConfirmationProblem review={review} />}
     <ConfirmationAction review={review} />
+    {review.mixed && <IonButton fill="outline" color="danger" disabled={review.busy} onClick={review.requestRejection}>Отклонить пакет</IonButton>}
   </section>
 }
 

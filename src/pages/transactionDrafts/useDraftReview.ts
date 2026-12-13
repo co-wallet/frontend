@@ -34,7 +34,7 @@ function useSelection(draft: TransactionDraft) {
   return { chosen, allChosen: chosen.length === pending.length, hasPending: pending.length > 0, toggle, selectAll: () => setOmitted(new Set()) }
 }
 
-function useDraftMutations(draft: TransactionDraft, userId: string, openLatest?: (id: string) => void, onBankClosed?: () => void) {
+function useDraftMutations(draft: TransactionDraft, userId: string, openLatest?: (id: string) => void, onBankClosed?: () => void, scenarioIds?: string[]) {
   const queryClient = useQueryClient()
 
   function updatePackage(result: TransactionDraft) {
@@ -59,7 +59,7 @@ function useDraftMutations(draft: TransactionDraft, userId: string, openLatest?:
     onSuccess: updatePackage,
   })
   const refreshCost = useMutation({
-    mutationFn: () => transactionDraftsApi.refreshExpenseCost(draft.id, draft.version),
+    mutationFn: () => (scenarioIds === undefined ? transactionDraftsApi.refreshExpenseCost(draft.id, draft.version) : transactionDraftsApi.refreshExpenseCost(draft.id, draft.version, scenarioIds)),
     onSuccess(result) {
       updatePackage(result)
       if (result.id !== draft.id) openLatest?.(result.id)
@@ -106,8 +106,8 @@ function reviewConflicts(...errors: unknown[]) {
   return conflicts
 }
 
-function useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount, confirm, reject }: {
-  canConfirm: boolean; busy: boolean; selectedCount: number; bankRowCount?: number; confirm: () => void; reject: () => void;
+function useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount, confirm, reject, summary }: {
+  canConfirm: boolean; busy: boolean; selectedCount: number; bankRowCount?: number; summary?: string; confirm: () => void; reject: () => void;
 }) {
   const [presentAlert] = useIonAlert()
 
@@ -115,8 +115,8 @@ function useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount, confir
     if (!canConfirm) return
     void presentAlert({
       header: 'Применить выбранные операции?',
-      message: bankRowCount == null ? `Операций к применению: ${selectedCount}`
-        : `Будет записано операций: ${selectedCount} из ${bankRowCount}. Черновик будет закрыт целиком.`,
+      message: summary ?? (bankRowCount == null ? `Операций к применению: ${selectedCount}`
+        : `Будет записано операций: ${selectedCount} из ${bankRowCount}. Черновик будет закрыт целиком.`),
       buttons: [
         { text: 'Отмена', role: 'cancel' },
         { text: 'Применить', handler: confirm },
@@ -162,17 +162,25 @@ export function useDraftReview(draft: TransactionDraft, userId: string, openLate
   const report = bankReport(draft)
   const chosen = reviewSelection(draft, selection.chosen, report)
   const { request, selectedCount } = chosen
-  const mutations = useDraftMutations(draft, userId, openLatest, onBankClosed)
+  const mixed = draft.source === 'transaction_batch'
+  const scenarioIds = draft.scenarioCost ? chosen.chosen.filter(p => !p.costRecalculation).map(p => p.id) : undefined
+  const mutations = useDraftMutations(draft, userId, openLatest, onBankClosed, scenarioIds)
   const { confirm, edit, reject, busy } = mutations
   const { balances, estimate, validating } = useDraftProjections(draft, userId, chosen, !!report)
   const canConfirm = validating && balances.isSuccess && !balances.isFetching && !confirm.isError && !busy
   const dialogs = useDraftDialogs({ canConfirm, busy, selectedCount, bankRowCount: report?.rows.length,
-    confirm: () => confirm.mutate(request), reject: () => reject.mutate() })
+    summary: mixed ? mixedSummary(chosen.chosen) : undefined, confirm: () => confirm.mutate(request), reject: () => reject.mutate() })
 
   return {
-    ...mutations, ...selection, ...chosen, ...dialogs, balances, estimate, conflicts: reviewConflicts(balances.error, confirm.error), canConfirm,
+    mixed, ...mutations, ...selection, ...chosen, ...dialogs, balances, estimate, conflicts: reviewConflicts(balances.error, confirm.error), canConfirm,
     toggle(id: string, checked: boolean) { confirm.reset(); selection.toggle(id, checked) },
     selectAll() { confirm.reset(); selection.selectAll() },
     saveRow(change: DraftRowChange) { confirm.reset(); return edit.mutateAsync(change) },
   }
+}
+
+function mixedSummary(proposals: TransactionDraftProposal[]) {
+  const count = (kind: string) => proposals.filter(p => p.kind === kind && !p.costRecalculation).length
+  const costs = proposals.filter(p => p.costRecalculation).length
+  return `Добавить: ${count('create')}. Изменить: ${count('update')}. Пересчитать FIFO: ${costs}. Удалить: ${count('delete')}.`
 }

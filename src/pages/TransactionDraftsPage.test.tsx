@@ -66,6 +66,7 @@ vi.mock('react', async importOriginal => {
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: fixture.invalidate, setQueryData: fixture.value }),
   useQuery: ({ queryKey, enabled }: { queryKey: unknown[]; enabled: boolean }) => {
+    if (queryKey[0] === 'account-members') return { data: [] }
     if (queryKey[0] === 'categories') return { data: [{ id: 'food', name: 'Продукты', type: 'expense' }] }
     if (queryKey[0] === 'accounts') return { data: fixture.currentAccounts }
     if (queryKey[0] === 'currencies') return { data: fixture.currencyRates }
@@ -1119,5 +1120,34 @@ describe('Draft diagnostics and results', () => {
     fixture.loadError = Error('error')
     expect(renderToStaticMarkup(<TransactionDraftsPage />)).toContain('Не удалось загрузить черновики')
     expect(renderToStaticMarkup(<TransactionDraftPage />)).toContain('Не удалось загрузить пакет')
+  })
+})
+
+describe('mixed transaction packages', () => {
+  it('shows field changes, explicit deletions, opening-rate assumptions and a destructive confirmation summary', () => {
+    const tx = (id: string, amount: number, description: string): Transaction => ({
+      id, accountId: 'a', accountName: 'EUR-счёт', toAccountId: null, toAmount: null, type: 'expense', currency: 'EUR', amount,
+      defaultCurrency: 'RUB', defaultCurrencyAmount: 100, exchangeRate: null, categoryId: null, description,
+      date: '2026-12-10T00:00:00Z', createdAt: '2026-12-10T12:00:00Z', createdBy: 'user', shares: [], tags: [],
+    })
+    const before = tx('saved', 2, 'Старое описание')
+    const statement: TransactionDraft = { ...draft, source: 'transaction_batch', proposals: [
+      { id: 'create', kind: 'create', status: 'pending', before: null, after: tx('new', 3, 'Новая покупка') },
+      { id: 'update', kind: 'update', status: 'pending', before, after: { ...before, amount: 4, defaultCurrencyAmount: 300, description: 'Новое описание' } },
+      { id: 'delete', kind: 'delete', status: 'pending', before: tx('duplicate', 5, 'Лишняя запись'), after: null },
+    ], scenarioCost: { baseCurrency: 'RUB', expenses: 1, inputProposalIds: ['create', 'update', 'delete'], openingBalances: [
+      { accountId: 'a', accountName: 'EUR-счёт', currency: 'EUR', amount: 10, date: '2026-01-01T00:00:00Z', baseCurrency: 'RUB', rate: 7 },
+    ] } }
+    const html = readable(render(statement))
+    expect(html).toContain('Добавление операции')
+    expect(html).toContain('Изменение операции')
+    expect(html).toContain('Удаление операции')
+    expect(html).toContain('Старое описание → Новое описание')
+    expect(html).toContain('100 RUB → 300 RUB')
+    expect(html).toContain('Лишняя запись')
+    expect(html).toContain('1 EUR = 7 RUB')
+    expect(html).toContain('Отклонить пакет')
+    fixture.actions.get('Применить выбранное')?.()
+    expect(fixture.alert.mock.calls[0][0].message).toContain('Добавить: 1. Изменить: 1. Пересчитать FIFO: 0. Удалить: 1.')
   })
 })
