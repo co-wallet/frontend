@@ -9,6 +9,7 @@ import { useHistory, useLocation, useRouteMatch } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { transactionPaginationOptions } from '@/lib/transactionPagination'
 import { usePeriodSwipe } from '@/lib/usePeriodSwipe'
+import { useTransactionEntryPeriod } from '@/lib/useTransactionEntryPeriod'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { PieChartTooltip } from '@/components/PieChartTooltip'
 import { usePieChartTooltip } from '@/lib/usePieChartTooltip'
@@ -126,6 +127,7 @@ export function TransactionsPage() {
   const defaultCurrency = useAuthStore((state) => state.user?.defaultCurrency ?? 'USD')
   const storedPeriod = usePeriodStore()
   const isFilteredView = location.pathname.startsWith('/transactions/filtered/')
+  useTransactionEntryPeriod(isCurrentPage, isFilteredView)
   const navigationPeriod = isFilteredView ? periodFromParams(searchParams, storedPeriod) : storedPeriod
   const { period, periodOffset, customFrom, customTo } = navigationPeriod
   function updatePeriod(next: Partial<TransactionPeriod>) {
