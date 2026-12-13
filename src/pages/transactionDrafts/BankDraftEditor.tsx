@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { IonButton, IonInput, IonItem, IonLabel, IonList, IonModal, IonNote, IonSelect, IonSelectOption } from '@ionic/react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
-import { accountsApi, type Account, type AccountMember } from '@/api/accounts'
+import { accountsApi, type AccountMember } from '@/api/accounts'
 import { categoriesApi, type CategoryType } from '@/api/categories'
 import { currenciesApi } from '@/api/currencies'
 import type { BankDraftRowEdit } from '@/api/transactionDrafts'
@@ -13,13 +13,14 @@ import { EntityFormHeader } from '@/components/EntityForm'
 import { TagInput } from '@/components/TagInput'
 import { TransactionDescriptionInput } from '@/components/TransactionDescriptionInput'
 import { filterDecimalInput, isValidDecimal, parseDecimal } from '@/lib/decimal'
+import { transferSourceAccounts, transferDestinationAccounts } from '@/lib/transferAccounts'
 import { needsDefaultCurrencyAmount } from '@/lib/transactionAmounts'
 import { TRANSACTION_TYPE_LABELS } from '@/lib/transactionList'
 import { useAuthStore } from '@/store/authStore'
 import { bankDraftAccountQueryKey, type BankDraftRow } from './BankDraftReview'
 import {
   bankDraftFieldErrors, bankDraftPayload, bankDraftShares, defaultShareAmounts, initialBankDraftForm,
-  type BankDraftForm, type UpdateField,
+  type BankDraftAccount, type BankDraftForm, type UpdateField,
 } from './bankDraftForm'
 
 const invalidClass = (invalid: boolean) => invalid ? 'ion-invalid ion-touched' : undefined
@@ -34,8 +35,8 @@ function DecimalField({ label, value, onChange, invalid, places = 4, calculate }
   </IonItem>
 }
 
-function RequiredFields({ values, accounts, source, destination, errors, update }: {
-  values: BankDraftForm; accounts: Account[]; source?: Account; destination?: Account; errors: ReturnType<typeof bankDraftFieldErrors>; update: UpdateField;
+function RequiredFields({ values, accounts, destinations, source, destination, errors, update }: {
+  values: BankDraftForm; accounts: BankDraftAccount[]; destinations: BankDraftAccount[]; source?: BankDraftAccount; destination?: BankDraftAccount; errors: ReturnType<typeof bankDraftFieldErrors>; update: UpdateField;
 }) {
   return <>
     <AccountSelect label="Счёт" accounts={accounts} value={values.accountId} invalid={errors.accountId}
@@ -46,7 +47,7 @@ function RequiredFields({ values, accounts, source, destination, errors, update 
         {Object.entries(TRANSACTION_TYPE_LABELS).map(([type, label]) => <IonSelectOption key={type} value={type}>{label}</IonSelectOption>)}
       </IonSelect>
     </IonItem>
-    {values.type === 'transfer' && <AccountSelect label="Счёт зачисления" accounts={accounts.filter(account => account.id !== source?.id)}
+    {values.type === 'transfer' && <AccountSelect label="Счёт зачисления" accounts={destinations}
       value={destination?.id ?? ''} invalid={errors.toAccountId} onChange={value => update('toAccountId', value)} />}
     <DecimalField label={source ? `Сумма · ${source.currency}` : 'Сумма'} value={values.amount}
       invalid={errors.amount} onChange={value => update('amount', value)} />
@@ -63,7 +64,7 @@ function useCurrencyConversion(amount: string, fromCurrency?: string, toCurrency
 }
 
 function CurrencyFields({ values, update, source, destination, credit, reportingCurrency, errors }: {
-  values: BankDraftForm; update: UpdateField; source?: Account; destination?: Account; credit: boolean; reportingCurrency?: string;
+  values: BankDraftForm; update: UpdateField; source?: BankDraftAccount; destination?: BankDraftAccount; credit: boolean; reportingCurrency?: string;
   errors: ReturnType<typeof bankDraftFieldErrors>;
 }) {
   const toCurrency = credit ? destination?.currency : reportingCurrency
@@ -104,19 +105,28 @@ function SharesFields({ members, values, invalid, currency, update }: {
 
 type LoadedBankDraft = ReturnType<typeof useBankDraftData>
 
-function useBankDraftData(values: BankDraftForm, userId: string) {
+function useBankDraftAccounts(values: BankDraftForm, userId: string) {
   const accountQuery = useQuery({ queryKey: bankDraftAccountQueryKey(userId), queryFn: () => accountsApi.list() })
   const accounts = accountQuery.data ?? []
-  const source = accounts.find(account => account.id === values.accountId)
-  const destination = values.type === 'transfer'
-    ? accounts.find(account => account.id === values.toAccountId && account.id !== values.accountId)
-    : undefined
+  const externalQuery = useQuery({ queryKey: ['transfer-accounts', userId], queryFn: () => accountsApi.transferAccounts(),
+    enabled: values.type === 'transfer' })
+  const external = externalQuery.data ?? []
+  const sources: BankDraftAccount[] = values.type === 'transfer' ? transferSourceAccounts(accounts, external) : accounts
+  const destinations: BankDraftAccount[] = values.type === 'transfer' ? transferDestinationAccounts(accounts, external, values.accountId) : []
+  const source = sources.find(account => account.id === values.accountId)
+  const destination = destinations.find(account => account.id === values.toAccountId)
+  return { accountQuery, externalQuery, accounts, external, sources, destinations, source, destination }
+}
+
+function useBankDraftData(values: BankDraftForm, userId: string) {
+ const accountData = useBankDraftAccounts(values, userId)
+ const { source } = accountData
   const categoryType: CategoryType = values.type === 'income' ? 'income' : 'expense'
   const categories = useQuery({ queryKey: ['categories', categoryType], queryFn: () => categoriesApi.list(categoryType),
     enabled: !!values.type && values.type !== 'transfer' })
   const membersQuery = useQuery({ queryKey: ['account-members', values.accountId], queryFn: () => accountsApi.getMembers(values.accountId),
     enabled: source?.accessMode === 'shared' })
-  return { accountQuery, accounts, source, destination, categories, categoryType, membersQuery, members: source?.accessMode === 'shared' ? membersQuery.data ?? [] : [] }
+  return { ...accountData, categories, categoryType, membersQuery, members: source?.accessMode === 'shared' ? membersQuery.data ?? [] : [] }
 }
 
 function FormLoadStatus({ query, label }: { query: UseQueryResult; label: string }) {
@@ -155,14 +165,14 @@ function getFormStatus(data: LoadedBankDraft, values: BankDraftForm, row?: BankD
   return { credit, errors, categoryInvalid, shares, sharesInvalid, ready: !invalid }
 }
 
-function accountChanged(next: BankDraftForm, previous: BankDraftForm, accounts: Account[]) {
+function accountChanged(next: BankDraftForm, previous: BankDraftForm, accounts: BankDraftAccount[]) {
   const currency = (id: string) => accounts.find(account => account.id === id)?.currency
   const currencyChanges = currency(next.accountId) !== currency(previous.accountId)
   return currencyChanges ? { ...next, shares: undefined, exchangeRate: '', defaultCurrencyAmount: '', toAmount: '' }
     : { ...next, shares: undefined }
 }
 
-function changeValue<K extends keyof BankDraftForm>(previous: BankDraftForm, key: K, value: BankDraftForm[K], accounts: Account[]) {
+function changeValue<K extends keyof BankDraftForm>(previous: BankDraftForm, key: K, value: BankDraftForm[K], accounts: BankDraftAccount[]) {
   const next = { ...previous, [key]: value }
   if (value === previous[key]) return previous
   if (key === 'type') return { ...next, categoryId: '', exchangeRate: '', defaultCurrencyAmount: '' }
@@ -175,10 +185,10 @@ function BankDraftFormFields({ data, status, values, update, reportingCurrency, 
   data: LoadedBankDraft; status: ReturnType<typeof getFormStatus>; values: BankDraftForm; update: UpdateField;
   reportingCurrency?: string; onPendingTag: (tag: string) => void;
 }) {
-  const { accounts, accountQuery, source, destination, categoryType, categories, members, membersQuery } = data
+  const { sources, destinations, accountQuery, source, destination, categoryType, categories, members, membersQuery } = data
   return <>
     <IonList>
-      <RequiredFields values={values} accounts={accounts} source={source} destination={destination}
+      <RequiredFields values={values} accounts={sources} destinations={destinations} source={source} destination={destination}
         errors={{ ...status.errors, accountId: !!accountQuery.data && status.errors.accountId }} update={update} />
       <CurrencyFields values={values} update={update} source={source} destination={destination} credit={status.credit}
         errors={status.errors} reportingCurrency={reportingCurrency} />
@@ -193,10 +203,10 @@ function BankDraftFormFields({ data, status, values, update, reportingCurrency, 
         onChange={value => update('description', value)} />
 
     </IonList>
-    <div className="entity-form-tags">
+    {!source?.ownerUsername && <div className="entity-form-tags">
       <IonLabel className="entity-form-field-label">Теги</IonLabel>
       <TagInput value={values.tags} onChange={value => update('tags', value)} onPendingChange={onPendingTag} />
-    </div>
+    </div>}
     {source?.accessMode === 'shared' && <FormLoadStatus query={membersQuery} label="участников счёта" />}
     <SharesFields members={members} values={values} invalid={status.sharesInvalid} currency={source?.currency} update={update} />
   </>
@@ -211,14 +221,14 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
   const pendingTag = useRef('')
   const userCurrency = useAuthStore(state => state.user?.defaultCurrency ?? 'USD')
   const data = useBankDraftData(values, userId)
-  const { accounts, accountQuery, source, destination } = data
+  const { accountQuery, source, destination } = data
   const status = getFormStatus(data, values, row)
   const reportingCurrency = row?.defaultCurrency ?? tx?.defaultCurrency ?? userCurrency
   const showReporting = !!values.type && needsDefaultCurrencyAmount(values.type, source?.currency ?? '', reportingCurrency)
   const ready = status.ready && !saving
 
   function update<K extends keyof BankDraftForm>(key: K, value: BankDraftForm[K]) {
-    setValues(previous => changeValue(previous, key, value, accounts))
+    setValues(previous => normalizeDraftAccounts(changeValue(previous, key, value, data.sources), data))
   }
 
   function submit(event?: FormEvent) {
@@ -230,6 +240,7 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
     <EntityFormHeader title="Редактирование" onCancel={close} onSubmit={submit} disabled={!ready} pending={saving} />
     <AppContent className="transaction-form-content">
       <FormLoadStatus query={accountQuery} label="счета" />
+      {values.type === 'transfer' && <FormLoadStatus query={data.externalQuery} label="чужие счета" />}
       {error && <p role="alert">{error}</p>}
       <form className="bank-draft-form" onSubmit={submit}>
         <BankDraftFormFields data={data} status={status} values={values} update={update}
@@ -238,4 +249,11 @@ export function BankDraftEditor({ row, tx, userId, saving, open, close, dismiss,
       {details}
     </AppContent>
   </IonModal>
+}
+
+function normalizeDraftAccounts(values: BankDraftForm, data: LoadedBankDraft): BankDraftForm {
+ const sources = values.type === 'transfer' ? transferSourceAccounts(data.accounts, data.external) : data.accounts
+ if (values.accountId && !sources.some(account => account.id === values.accountId)) return { ...values, accountId: '', toAccountId: '' }
+ const destinations = values.type === 'transfer' ? transferDestinationAccounts(data.accounts, data.external, values.accountId) : []
+ return { ...values, toAccountId: destinations.some(account => account.id === values.toAccountId) ? values.toAccountId : '' }
 }

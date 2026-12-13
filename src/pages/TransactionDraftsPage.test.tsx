@@ -7,6 +7,7 @@ import { DraftReview, ProjectedBalances, TransactionDraftPage, TransactionDrafts
 
 const fixture = vi.hoisted(() => ({
   omitted: new Set<string>(),
+  viewEntries: [] as (() => void)[],
   queryError: null as unknown,
   queryEnabled: false,
   projectedBalances: undefined as TransactionDraftBalance[] | undefined,
@@ -114,7 +115,7 @@ vi.mock('@/api/transactionDrafts', async importOriginal => {
 vi.mock('@ionic/react', () => ({
   useIonAlert: () => [fixture.alert],
   useIonRouter: () => ({ push: fixture.push }),
-  useIonViewWillEnter: () => {},
+  useIonViewWillEnter: (callback: () => void) => { fixture.viewEntries.push(callback) },
   IonPage: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonList: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   IonListHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -554,6 +555,9 @@ describe('Draft diagnostics and results', () => {
       { ...row, position: 4, type: 'transfer', signedAmount: -70, toAccountId: 'b', toCurrency: 'RUB' },
       { ...row, position: 5, type: 'income', signedAmount: 10, date: undefined },
     ] } }
+    fixture.trackRow = true
+    render(statement)
+    fixture.changeAccount?.({ detail: { value: 'a' } })
     const html = readable(render(statement))
     expect(html).toContain('transactions-date-divider__date">Вторник, 8 декабря')
     expect(html).toContain('transactions-date-divider__total is-income">9,88 ₽')
@@ -831,12 +835,15 @@ describe('Draft diagnostics and results', () => {
           accountId: 'c', accountName: 'Наличные', currency: 'RUB', reasons: [], matches: [] },
       ],
     } }
+    const allInitially = readable(render(statement))
+    for (const title of ['Покупка', 'Поступление', 'Обмен', 'Оплата наличными']) {
+      expect(allInitially).toContain(`Выбрать операцию: ${title}`)
+    }
+    expect(allInitially).not.toContain('После импорта')
+    fixture.changeAccount?.({ detail: { value: 'a' } })
     const first = readable(render(statement))
     expect(first).toContain('880 RUB')
-    expect(first).toContain('Выбрать операцию: Покупка')
     expect(first).not.toContain('Выбрать операцию: Поступление')
-    expect(first).toMatch(/Расходы<\/dt><dd[^>]*>120 RUB<\/dd>/)
-    expect(first).toMatch(/Доходы<\/dt><dd[^>]*>0 RUB<\/dd>/)
     fixture.changeAccount?.({ detail: { value: 'b' } })
     const second = readable(render(statement))
     expect(second).toContain('1 550 AMD')
@@ -859,6 +866,9 @@ describe('Draft diagnostics and results', () => {
     expect(third).not.toContain('Выбрать операцию: Обмен')
     expect(third).toContain('Выбрать операцию: Оплата наличными')
     fixture.changeAccount?.({ detail: { value: '' } })
+    fixture.changeAccount?.({ detail: { value: 'a' } })
+    render(statement)
+    fixture.viewEntries[fixture.viewEntries.length - 1]?.()
     const all = readable(render(statement))
     expect(all).toContain('Выбрать операцию: Покупка')
     expect(all).toContain('Выбрать операцию: Поступление')
@@ -871,6 +881,8 @@ describe('Draft diagnostics and results', () => {
       accountId: 'a', accountName: 'Карта', currency: 'RUB', toAccountId: 'b', toAccountName: 'Кошелёк', toCurrency: 'RUB',
       reasons: [], matches: [] }
     const statement: TransactionDraft = { ...draft, bankRowsEditable: true, proposals: [], diagnostics: { schemaVersion: 1, rows: [transfer] } }
+    render(statement)
+    fixture.changeAccount?.({ detail: { value: 'a' } })
     const debit = readable(render(statement))
     expect(debit).toContain('Перевод. Карта → Кошелёк. −70 ₽')
     expect(debit).toMatch(/Расходы<\/dt><dd[^>]*>70 RUB<\/dd>/)

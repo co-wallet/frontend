@@ -1,8 +1,10 @@
-import type { Account, AccountMember } from '@/api/accounts'
+import type { Account, AccountMember, TransferAccount } from '@/api/accounts'
 import type { BankDraftRowEdit } from '@/api/transactionDrafts'
 import type { Transaction, TransactionType } from '@/api/transactions'
 import { isValidDecimal, parseDecimal } from '@/lib/decimal'
 import { bankRowFacts, type BankDraftRow } from './BankDraftReview'
+
+export type BankDraftAccount = TransferAccount & Partial<Pick<Account, 'accessMode'>>
 
 export interface BankDraftForm {
   accountId: string
@@ -47,7 +49,7 @@ function validDate(value: string) {
     && Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value
 }
 
-export function bankDraftFieldErrors(values: BankDraftForm, source?: Account, destination?: Account, showCredit = false) {
+export function bankDraftFieldErrors(values: BankDraftForm, source?: BankDraftAccount, destination?: BankDraftAccount, showCredit = false) {
   return {
     accountId: !source,
     type: !values.type,
@@ -80,18 +82,28 @@ function payloadTags(tags: string[], pendingTag: string) {
   return tag && !tags.includes(tag) && tags.length < 10 ? [...tags, tag] : tags
 }
 
-export function bankDraftPayload(values: BankDraftForm, type: TransactionType, source: Account, destination: Account | undefined,
+export function bankDraftPayload(values: BankDraftForm, type: TransactionType, source: BankDraftAccount, destination: BankDraftAccount | undefined,
   reportingCurrency: string, shares: BankDraftRowEdit['shares'], pendingTag: string): BankDraftRowEdit {
   const amount = parseDecimal(values.amount)
-  return {
+  const operation = {
     accountId: source.id, currency: source.currency, type, date: values.date,
     description: values.description.trim(), signedAmount: type === 'income' ? amount : -amount,
     toAccountId: destination?.id, toCurrency: destination?.currency,
     toAmount: destination && destination.currency !== source.currency ? parseDecimal(values.toAmount) : undefined,
+  }
+  if (source.ownerUsername) return operation
+  return {
+    ...operation,
     categoryId: type === 'transfer' ? undefined : values.categoryId || null,
     tags: payloadTags(values.tags, pendingTag), shares,
-    exchangeRate: values.exchangeRate ? parseDecimal(values.exchangeRate) : undefined,
-    defaultCurrency: values.defaultCurrencyAmount ? reportingCurrency : undefined,
-    defaultCurrencyAmount: values.defaultCurrencyAmount ? parseDecimal(values.defaultCurrencyAmount) : undefined,
+    ...reportingFields(values, reportingCurrency),
   }
+}
+
+function reportingFields(values: BankDraftForm, reportingCurrency: string) {
+ return {
+  exchangeRate: values.exchangeRate ? parseDecimal(values.exchangeRate) : undefined,
+  defaultCurrency: values.defaultCurrencyAmount ? reportingCurrency : undefined,
+  defaultCurrencyAmount: values.defaultCurrencyAmount ? parseDecimal(values.defaultCurrencyAmount) : undefined,
+ }
 }

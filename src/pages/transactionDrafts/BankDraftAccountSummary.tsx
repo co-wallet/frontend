@@ -1,4 +1,4 @@
-import { IonSelect, IonSelectOption } from '@ionic/react'
+import { IonSelect, IonSelectOption, useIonViewWillEnter } from '@ionic/react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { accountsApi } from '@/api/accounts'
@@ -34,10 +34,11 @@ function bankEntryAffectsAccount({ facts }: BankDraftEntry, accountId: string) {
 }
 
 export function useBankDraftScope(entries: BankDraftEntry[], open: boolean) {
-  const [scope, setScope] = useState<string>()
+  const [scope, setScope] = useState('')
+  useIonViewWillEnter(() => setScope(''))
   const accounts = open ? bankDraftAccounts(entries) : []
   const multiple = accounts.length > 1
-  const account = multiple && scope === '' ? undefined : accounts.find(item => item.id === scope) ?? accounts[0]
+  const account = accounts.find(item => item.id === scope) ?? (multiple ? undefined : accounts[0])
   const accountEntries = account ? entries.filter(entry => bankEntryAffectsAccount(entry, account.id)) : []
   const visibleEntries = multiple && account ? accountEntries : entries
   return { accounts, multiple, account, accountEntries, visibleEntries, setScope }
