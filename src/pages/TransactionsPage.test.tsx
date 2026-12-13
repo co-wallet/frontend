@@ -15,6 +15,7 @@ const swipe = vi.hoisted(() => ({
   value: undefined as TransactionPeriod | undefined,
   onChange: undefined as ((value: Partial<TransactionPeriod>) => void) | undefined,
   enabled: false,
+  enter: undefined as (() => void) | undefined,
 }))
 vi.mock('@/lib/usePeriodSwipe', () => ({
   usePeriodSwipe: (value: TransactionPeriod, onChange: typeof swipe.onChange, enabled: boolean) => {
@@ -27,6 +28,7 @@ vi.mock('@ionic/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@ionic/react')>()
   return {
     ...actual,
+    useIonViewWillEnter: (callback: () => void) => { swipe.enter = callback },
     IonCheckbox: (props: ComponentProps<typeof actual.IonCheckbox>) => {
       if (props.children === 'Показывать полные суммы') pagination.onAmountModeChange = props.onIonChange
       return <actual.IonCheckbox {...props} />
@@ -246,6 +248,36 @@ describe('transaction account balance', () => {
 })
 
 describe('transaction navigation controls', () => {
+  it.each(['year', 'custom', 'month'] as const)('opens the primary list at the current month after %s', (period) => {
+    const previous = usePeriodStore.getState()
+    try {
+      usePeriodStore.setState({ period, periodOffset: -3, customFrom: '2025-01-01', customTo: '2025-02-01' })
+      renderPage('/transactions')
+      swipe.enter?.()
+      expect(usePeriodStore.getState()).toMatchObject({ period: 'month', periodOffset: 0 })
+      swipe.onChange!({ periodOffset: -1 })
+      expect(usePeriodStore.getState().periodOffset).toBe(-1)
+      renderPage('/transactions')
+      swipe.enter?.()
+      expect(usePeriodStore.getState()).toMatchObject({ period: 'month', periodOffset: 0 })
+    } finally {
+      usePeriodStore.setState(previous)
+    }
+  })
+
+  it('preserves explicit filtered periods on entry', () => {
+    const previous = usePeriodStore.getState()
+    try {
+      usePeriodStore.setState({ period: 'year', periodOffset: -2 })
+      renderToStaticMarkup(<MemoryRouter initialEntries={['/transactions/filtered/1?period=month&offset=-1']}><Route exact path="/transactions/filtered/:depth"><TransactionsPage /></Route></MemoryRouter>)
+      swipe.enter?.()
+      expect(usePeriodStore.getState()).toMatchObject({ period: 'year', periodOffset: -2 })
+      expect(swipe.value).toMatchObject({ period: 'month', periodOffset: -1 })
+    } finally {
+      usePeriodStore.setState(previous)
+    }
+  })
+
   it('applies content swipes to the primary list period store', () => {
     const previous = usePeriodStore.getState()
     try {
