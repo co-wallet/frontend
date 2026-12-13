@@ -46,7 +46,6 @@ export interface BankDraftRowEdit {
   defaultCurrency?: string
   defaultCurrencyAmount?: number
   shares?: CreateTransactionDto['shares']
-  includePossibleDuplicate?: boolean
 }
 
 export type ProposalChange = { excluded: boolean } | { create: CreateTransactionDto }

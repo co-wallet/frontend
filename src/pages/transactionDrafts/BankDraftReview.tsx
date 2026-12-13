@@ -62,7 +62,7 @@ const reasonTitles: Record<string, string> = {
   unexpected_transfer_destination: 'Проверьте счёт зачисления и тип операции',
   source_identity_conflict: 'Операция с теми же реквизитами имеет другие данные',
   same_bank_operation: 'Совпадает идентификатор банка', same_screenshot_row: 'Совпадает строка выписки',
-  same_details: 'Совпадают дата, сумма и описание', same_amount_without_description: 'Совпадают дата и сумма, описания недостаточно',
+  same_values: 'Совпадают дата, сумма и счета', same_details: 'Совпадают дата, сумма и описание', same_amount_without_description: 'Совпадают дата и сумма, описания недостаточно',
   identity_conflict: 'Те же реквизиты, другие данные',
   [legacyExclusionReason]: 'Строка была исключена в старом черновике. Восстановите её или подтвердите исключение.',
 }
@@ -116,7 +116,7 @@ export function bankTransferCredit({ signedAmount, currency, toAmount, toCurrenc
   return { amount, currency: creditCurrency }
 }
 
-const initiallySelected = new Set<BankRowStatus>(['selected', 'needs_clarification', 'possible_duplicate'])
+const initiallySelected = new Set<BankRowStatus>(['selected', 'needs_clarification'])
 
 export function bankRowSelected(row: BankDraftRow) {
   return row.selected ?? initiallySelected.has(row.status)

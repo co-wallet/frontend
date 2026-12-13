@@ -17,7 +17,6 @@ export interface BankDraftForm {
   defaultCurrencyAmount: string
   exchangeRate: string
   shares?: Record<string, string>
-  includePossibleDuplicate: boolean
 }
 
 export type UpdateField = <K extends keyof BankDraftForm>(key: K, value: BankDraftForm[K]) => void
@@ -32,7 +31,6 @@ export function initialBankDraftForm(row?: BankDraftRow, tx?: Transaction | null
     toAccountId: reasons.includes('destination_invalid_currency') ? '' : toAccountId,
     toAmount: String(toAmount), categoryId, tags, defaultCurrencyAmount: String(defaultCurrencyAmount), exchangeRate: String(exchangeRate),
     shares: shares.length ? Object.fromEntries(shares.map(share => [share.userId, String(share.amount)])) : undefined,
-    includePossibleDuplicate: false,
   }
 }
 
@@ -91,7 +89,7 @@ export function bankDraftPayload(values: BankDraftForm, type: TransactionType, s
     toAccountId: destination?.id, toCurrency: destination?.currency,
     toAmount: destination && destination.currency !== source.currency ? parseDecimal(values.toAmount) : undefined,
     categoryId: type === 'transfer' ? undefined : values.categoryId || null,
-    tags: payloadTags(values.tags, pendingTag), shares, includePossibleDuplicate: values.includePossibleDuplicate,
+    tags: payloadTags(values.tags, pendingTag), shares,
     exchangeRate: values.exchangeRate ? parseDecimal(values.exchangeRate) : undefined,
     defaultCurrency: values.defaultCurrencyAmount ? reportingCurrency : undefined,
     defaultCurrencyAmount: values.defaultCurrencyAmount ? parseDecimal(values.defaultCurrencyAmount) : undefined,
