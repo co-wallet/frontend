@@ -868,7 +868,7 @@ describe('Draft diagnostics and results', () => {
     fixture.changeAccount?.({ detail: { value: '' } })
     fixture.changeAccount?.({ detail: { value: 'a' } })
     render(statement)
-    fixture.viewEntries.at(-1)?.()
+    fixture.viewEntries[fixture.viewEntries.length - 1]?.()
     const all = readable(render(statement))
     expect(all).toContain('Выбрать операцию: Покупка')
     expect(all).toContain('Выбрать операцию: Поступление')
